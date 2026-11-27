@@ -1,6 +1,6 @@
 # Worms United 64bit
 
-A native 64-bit Windows port of the DOS game **Worms United** (Team17, 1995-96), made by static
+A native 64-bit Windows and macOS port of the DOS game **Worms United** (Team17, 1995-96), made by static
 recompilation: the game's original 32-bit DOS programs are translated to C once, and that C code is compiled
 together with a small runtime that stands in for DOS, the DOS extender, the VGA card, the Sound Blaster and
 the CD-ROM drive. No emulator runs underneath; it is the original game logic as a native program.
@@ -11,7 +11,7 @@ the CD-ROM drive. No emulator runs underneath; it is the original game logic as 
 **This repository contains no part of the game.** You need your own copy of Worms United (the GOG.com release
 is the one this was made with). The program reads the game's files from the folder it is installed to.
 
-## Playing
+## Playing on Windows
 
 1. Download `Worms64-Windows.zip` from the [latest release](../../releases/latest) and unpack it anywhere.
 2. Start `Worms64.exe`. The first time it asks for the folder Worms United is installed to: the one that holds
@@ -34,6 +34,26 @@ active. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. T
 (Alt+Space, or a click on the icon in the title bar) has the same commands and the About box. The title bar
 and menus follow the Windows light or dark setting.
 
+## Playing on macOS
+
+1. Download `Worms64-macOS.dmg` (or `Worms64-macOS.zip`) from the [latest release](../../releases/latest) and
+   copy `Worms64.app` wherever you like. It is one program for Apple silicon and Intel Macs (macOS 11 or later),
+   signed and notarized by Apple.
+2. Start it. As on Windows it asks for the game's folder the first time (none is asked for when the files are in
+   a `GAMEDATA` folder next to `Worms64.app`); saves go to a `Save` folder next to the app, or to
+   `~/Library/Application Support/Worms64`.
+
+| Key | |
+|---|---|
+| Ctrl+Cmd+F | full screen on and off |
+| Cmd+Shift+S | CRT scanline filter on and off (remembered) |
+| Cmd+Shift+A | 4:3 aspect correction on and off (on at first, remembered) |
+| Ctrl+F10 | let the mouse go / take it again (Fn+Ctrl+F10 where F10 is a media key) |
+| Cmd+Q | quit |
+
+Option is the game's Alt and Control+click the right button. The View menu has the same commands, the app
+menu the About box; the window follows the system's light or dark appearance.
+
 Everything of the original is there: the introduction and in-game videos, the CD music, the sound effects,
 the landscape generator, teams, options and the league.
 
@@ -53,6 +73,9 @@ python tools\gen_all.py --game-dir "C:\GOG Games\Worms United"
 and writes their translation to `gen\` (about 20 MB of C). `build.cmd` then builds `build\Worms64.exe` and
 `build\worms_headless.exe`, a windowless runner for tests (`--help` lists its options).
 
+On a Mac (Xcode or its command line tools, CMake, Python 3 with Capstone) the same `gen_all.py` step is followed
+by `./build.sh`, which builds a universal `build/Worms64.app` and `build/worms_headless`.
+
 ## How it works
 
 | | |
@@ -64,7 +87,7 @@ and writes their translation to `gen\` (about 20 MB of C). `build.cmd` then buil
 | `src/game` | which DOS program is which translated module, and the start sequence |
 | `src/platform/win32` | the window, input, sound output, About box |
 | `src/video/crt.c` | the scanline filter |
-| `src/platform/macos` | the macOS front end (port in progress) |
+| `src/platform/macos` | the macOS front end: window, input, sound output, About box |
 
 Some things the game does that a translator has to deal with: it patches its own code while running
 (constants and even opcodes inside its landscape and sound mixing loops; the translation reads those

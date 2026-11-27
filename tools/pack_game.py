@@ -9,6 +9,7 @@ components, u32 offset, u32 size, u16 DOS time, u16 DOS date), then the files' d
 of 16.  The output is only rewritten when it changes, so builds stay incremental.
 """
 import os
+import re
 import struct
 import sys
 import time
@@ -29,6 +30,9 @@ def main():
     for d, dirs, names in os.walk(root):
         dirs.sort()
         for n in sorted(names):
+            # the parts of the CD image a checkout keeps (tools/cd_image.py) duplicate WORMS.GOG itself
+            if d == root and re.fullmatch(r'WORMS\.GOG\.(\d{3}|SHA256)', n, re.I):
+                continue
             full = os.path.join(d, n)
             rel = os.path.relpath(full, root).replace('/', '\\').upper()
             files.append((rel, full))

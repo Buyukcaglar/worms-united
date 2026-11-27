@@ -4,15 +4,19 @@
  * ways a Mac does things:
  *
  * - the window and its About box follow the system's dark or light appearance (AppKit does this by itself);
- * - the View menu has "Full Screen" (Ctrl+Cmd+F, native macOS full screen on the window's own display) and
- *   "CRT Scanlines" (Cmd+Shift+S; off at first, remembered in Worms64.ini); the app menu has the About box;
- * - in full screen the pointer stays on the picture while the game has the focus (free in menus, dialogs and
- *   when another app is active);
+ * - the View menu has "Full Screen" (Ctrl+Cmd+F, native macOS full screen on the window's own display),
+ *   "CRT Scanlines" (Cmd+Shift+S; off at first) and "4:3 Aspect Correction" (Cmd+Shift+A; on at first; both
+ *   remembered in Worms64.ini); the app menu has the About box;
+ * - Worms reads the mouse as motion and draws its own pointer, so the window captures the mouse while the game
+ *   has the focus: the system pointer is hidden and held, its motion goes to the game.  Ctrl+F10 (or another
+ *   app becoming active) lets it go, a click on the picture takes it again;
+ * - in full screen the pointer also stays on the picture for a program that reads a pointer position (free in
+ *   menus, dialogs and when another app is active);
  * - Option is the game's Alt; Cmd shortcuts belong to the app and no key of a shortcut reaches the game;
  * - Ctrl+click is the right button, as on every Mac.
  *
  *   Worms64.app/Contents/MacOS/Worms64 [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"]
- *                                             [--log FILE] [--verbose N] [--fullscreen]
+ *                                             [--log FILE] [--verbose N] [--fullscreen] [--no-intro]
  *
  * The original game files are built into a private build (WRM_EMBED_GAME: Contents/Resources/wormsgame.pak,
  * mapped into memory) and used unless --game-dir names a folder.  Without them the folder of the original game
@@ -65,6 +69,7 @@ static char g_ini[PATH_MAX]; /* Worms64.ini: next to the app, else in ~/Library/
 
 static void update_pause(void);
 static void update_capture(void);
+static void toggle_release(void);
 
 /* runs `b` on the main thread in every run loop mode the app uses, a modal dialog's included (GCD's main queue
  * waits while a dialog runs; the frame updates and an error report must not) */
@@ -199,6 +204,11 @@ void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
           [g_view showFrame];
         }, 0);
 }
+
+/* 4:3 aspect correction (on unless switched off in the View menu, remembered in Worms64.ini): the game's
+ * 320x200 picture fills a 4:3 rectangle, as on the monitors it was made for (pixels taller than wide); off,
+ * its pixels are square (16:10) */
+static int g_aspect43 = 1;
 
 /* ---- the CRT scanline filter (src/video/crt.c), off unless chosen in the View menu ---- */
 static int g_crt_on;
@@ -496,6 +506,14 @@ static void key_event(NSEvent *e, int down)
     if (sc == 0) return;
     if (down) {
         if (e.modifierFlags & NSEventModifierFlagCommand) return; /* the app's (a shortcut, or nothing) */
+        if (e.keyCode == 0x6D && (e.modifierFlags & NSEventModifierFlagControl)) {
+            /* Ctrl+F10: neither key reaches the game */
+            int m;
+            for (m = MOD_LCTRL; m <= MOD_RCTRL; m++)
+                if (g_mod_held[m]) g_mod_used[m] = 1;
+            if (!e.ARepeat) toggle_release();
+            return;
+        }
         mods_flush();
         key_to_game(sc, 1); /* auto-repeat sends the make code again, as a PC keyboard does */
     } else {
@@ -532,10 +550,18 @@ static void flags_event(NSEvent *e)
 }
 
 /* ==== the pointer ======================================================================================== */
-/* In full screen, while the game has the focus, the pointer is captured: the system cursor is hidden and held
- * in place, the motion moves a pointer of our own that cannot leave the picture (the game draws it).  On a
- * second display the system pointer would otherwise wander there, where a click goes to another app. */
-static int g_captured;
+/* The pointer is captured (the system cursor hidden and held in place, CGAssociateMouseAndMouseCursorPosition)
+ * in two cases:
+ * - relative: the running program takes the mouse's motion (rt_mouse_relative, as Worms does) and places its
+ *   pointer itself; the motion goes to the game in its own pixels (rt_mouse_motion).  In a window or full
+ *   screen, while the game has the focus and the player has not let the mouse go (Ctrl+F10);
+ * - absolute: in full screen, for a program that reads a pointer position: the motion moves a pointer of our own
+ *   that cannot leave the picture.  On a second display the system pointer would otherwise wander there, where
+ *   a click goes to another app. */
+static int g_captured, g_cap_rel;
+static int g_released;     /* the player let the mouse go (Ctrl+F10); a click on the picture takes it again */
+static int g_rel_seen;     /* rt_mouse_relative() when it was looked at last */
+static double g_acc_x, g_acc_y; /* relative motion not yet passed on (fractions of a game pixel) */
 static NSPoint g_cap_pos;  /* the captured pointer, in view coordinates (top-left origin) */
 static NSPoint g_last_pos; /* where the game's pointer was put last, in view coordinates */
 
@@ -579,25 +605,70 @@ static NSPoint clamp_to_picture(NSPoint p)
  * hides itself after two seconds without motion, and no capture in full screen. */
 static int g_game_mouse;
 
+static void update_title(void)
+{
+    NSString *t = APP_CAPTION;
+    if (g_captured && g_cap_rel)
+        t = APP_CAPTION @" \u2013 Ctrl+F10 releases the mouse";
+    else if (g_released && rt_mouse_relative())
+        t = APP_CAPTION @" \u2013 click the picture to play";
+    if (![g_window.title isEqualToString:t]) g_window.title = t;
+}
+
 static void update_capture(void)
 {
-    int want = g_full && g_game_mouse && !g_fs_transition && !g_minimized && !g_modal && !g_in_menu &&
-               NSApp.isActive && g_window.isKeyWindow;
-    if (want && !g_captured) {
-        /* from the system pointer when it is on the picture, else from where the game's pointer is */
-        NSPoint m = [g_view convertPoint:[g_window mouseLocationOutsideOfEventStream] fromView:nil];
-        g_cap_pos = clamp_to_picture(NSPointInRect(m, [g_view pictureRect]) ? m : g_last_pos);
-        CGWarpMouseCursorPosition(view_to_global(g_cap_pos));
-        CGAssociateMouseAndMouseCursorPosition(false);
-        [NSCursor hide];
-        g_captured = 1;
-        send_pos(g_cap_pos);
-    } else if (!want && g_captured) {
+    int active = g_window != nil && !g_fs_transition && !g_minimized && !g_modal && !g_in_menu && NSApp.isActive &&
+                 g_window.isKeyWindow;
+    int rel = active && !g_released && rt_mouse_relative();
+    int want = rel || (g_full && g_game_mouse && active);
+    g_rel_seen = rt_mouse_relative();
+    if (g_captured && (!want || rel != g_cap_rel)) {
         CGWarpMouseCursorPosition(view_to_global(g_cap_pos)); /* the system pointer shows where the game's was */
         CGAssociateMouseAndMouseCursorPosition(true);
         [NSCursor unhide];
         g_captured = 0;
     }
+    if (want && !g_captured) {
+        g_cap_rel = rel;
+        g_acc_x = g_acc_y = 0;
+        if (rel) {
+            /* the game places its pointer itself: the system's is held in the middle of the picture */
+            NSRect r = [g_view pictureRect];
+            g_cap_pos = NSMakePoint(NSMidX(r), NSMidY(r));
+        } else {
+            /* from the system pointer when it is on the picture, else from where the game's pointer is */
+            NSPoint m = [g_view convertPoint:[g_window mouseLocationOutsideOfEventStream] fromView:nil];
+            g_cap_pos = clamp_to_picture(NSPointInRect(m, [g_view pictureRect]) ? m : g_last_pos);
+        }
+        CGWarpMouseCursorPosition(view_to_global(g_cap_pos));
+        CGAssociateMouseAndMouseCursorPosition(false);
+        [NSCursor hide];
+        g_captured = 1;
+        if (!rel) send_pos(g_cap_pos);
+    }
+    update_title();
+}
+
+/* Ctrl+F10: let the mouse go, or take it again */
+static void toggle_release(void)
+{
+    g_released = !g_released;
+    update_capture();
+}
+
+/* the captured mouse's motion (points) in the game's pixels */
+static void motion(CGFloat dx, CGFloat dy)
+{
+    NSRect r = [g_view pictureRect];
+    int mx, my;
+    if (r.size.width <= 1 || r.size.height <= 1) return;
+    g_acc_x += dx * 320.0 / r.size.width;
+    g_acc_y += dy * 200.0 / r.size.height;
+    mx = (int)g_acc_x; /* towards zero: the rest stays for the next motion */
+    my = (int)g_acc_y;
+    g_acc_x -= mx;
+    g_acc_y -= my;
+    if (mx != 0 || my != 0) rt_mouse_motion(mx, my);
 }
 
 /* ==== the view =========================================================================================== */
@@ -644,17 +715,22 @@ static void update_capture(void)
 {
 }
 
-/* the largest 4:3 rectangle in the view, centred, on whole device pixels */
+/* the largest rectangle of the picture's shape (4:3, or the frame's own with square pixels) in the view,
+ * centred, on whole device pixels */
 - (NSRect)pictureRect
 {
     NSRect b = self.bounds, r;
-    CGFloat w, h;
-    if (b.size.width * 3 >= b.size.height * 4) {
+    CGFloat w, h, ax = 4, ay = 3;
+    if (!g_aspect43) {
+        ax = g_fw > 0 ? g_fw : 320;
+        ay = g_fh > 0 ? g_fh : 200;
+    }
+    if (b.size.width * ay >= b.size.height * ax) {
         h = b.size.height;
-        w = h * 4 / 3;
+        w = h * ax / ay;
     } else {
         w = b.size.width;
-        h = w * 3 / 4;
+        h = w * ay / ax;
     }
     r = NSMakeRect((b.size.width - w) / 2, (b.size.height - h) / 2, w, h);
     return [self backingAlignedRect:r options:NSAlignAllEdgesNearest];
@@ -749,6 +825,8 @@ static void show_stats(uint64_t t0, int dw, int dh)
 - (void)checkGameMouse
 {
     int used = rt_mouse_used() != 0;
+    /* the game starts and stops reading the mouse as motion on its own */
+    if (rt_mouse_relative() != g_rel_seen) update_capture();
     if (used == g_game_mouse) return;
     g_game_mouse = used;
     [self.window invalidateCursorRectsForView:self];
@@ -793,7 +871,15 @@ static void show_stats(uint64_t t0, int dw, int dh)
 /* ---- mouse ---- */
 - (void)movedTo:(NSEvent *)e
 {
+    int moved = e.type == NSEventTypeMouseMoved || e.type == NSEventTypeLeftMouseDragged ||
+                e.type == NSEventTypeRightMouseDragged || e.type == NSEventTypeOtherMouseDragged;
+    if (g_captured && g_cap_rel) {
+        if (moved) motion(e.deltaX, e.deltaY);
+        return;
+    }
+    if (rt_mouse_relative()) return; /* not captured (let go): the game gets no motion */
     if (g_captured) {
+        if (!moved) return;
         g_cap_pos.x += e.deltaX;
         g_cap_pos.y += e.deltaY;
         g_cap_pos = clamp_to_picture(g_cap_pos);
@@ -813,6 +899,13 @@ static void show_stats(uint64_t t0, int dw, int dh)
 
 - (void)buttons:(int)b event:(NSEvent *)e
 {
+    if (rt_mouse_relative() && !g_captured) {
+        /* a click on the picture takes the mouse again; the game does not get it */
+        if (g_released && (b & ~g_buttons & 1) &&
+            NSPointInRect([self convertPoint:e.locationInWindow fromView:nil], [self pictureRect]))
+            toggle_release();
+        if (b & ~g_buttons) return; /* a press the game does not get; its release is passed on harmlessly */
+    }
     [self movedTo:e];
     if (b != g_buttons) {
         g_buttons = b;
@@ -901,8 +994,8 @@ static void show_stats(uint64_t t0, int dw, int dh)
 #ifdef WRM_DEVTEST
 void macos_state(char *out, size_t n)
 {
-    snprintf(out, n, "gamemouse=%d full=%d captured=%d modal=%d minimized=%d menu=%d crt=%d buttons=%d active=%d key=%d",
-             g_game_mouse, g_full,
+    snprintf(out, n, "gamemouse=%d rel=%d released=%d aspect43=%d full=%d captured=%d modal=%d minimized=%d menu=%d crt=%d buttons=%d active=%d key=%d",
+             g_game_mouse, rt_mouse_relative(), g_released, g_aspect43, g_full,
              g_captured, g_modal, g_minimized, g_in_menu, g_crt_on, g_buttons, NSApp.isActive ? 1 : 0,
              g_window.isKeyWindow ? 1 : 0);
 }
@@ -1048,8 +1141,26 @@ static void about(void)
     [g_view showFrame];
 }
 
+- (void)toggleAspect:(id)sender
+{
+    (void)sender;
+    g_aspect43 = !g_aspect43;
+    ini_set("video", "aspect43", g_aspect43 ? "1" : "0");
+    [g_window invalidateCursorRectsForView:g_view];
+    [g_view showFrame];
+    if (g_captured) { /* the picture's rectangle changed: hold the pointer on the new one */
+        int rel = g_cap_rel;
+        g_captured = 0;
+        CGAssociateMouseAndMouseCursorPosition(true);
+        [NSCursor unhide];
+        if (!rel) g_last_pos = clamp_to_picture(g_cap_pos);
+        update_capture();
+    }
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
+    if (item.action == @selector(toggleAspect:)) item.state = g_aspect43 ? NSControlStateValueOn : NSControlStateValueOff;
     if (item.action == @selector(toggleFull:)) item.state = g_full ? NSControlStateValueOn : NSControlStateValueOff;
     if (item.action == @selector(toggleCrt:)) item.state = g_crt_on ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
@@ -1206,6 +1317,7 @@ static void build_menus(AppDelegate *d)
 
     [view addItem:item(@"Full Screen", @selector(toggleFull:), @"f", cmd | NSEventModifierFlagControl, d)];
     [view addItem:item(@"CRT Scanlines", @selector(toggleCrt:), @"s", cmd | NSEventModifierFlagShift, d)];
+    [view addItem:item(@"4:3 Aspect Correction", @selector(toggleAspect:), @"a", cmd | NSEventModifierFlagShift, d)];
     m = [[NSMenuItem alloc] init];
     m.submenu = view;
     [bar addItem:m];
@@ -1390,6 +1502,7 @@ static void start_game_thread(void)
     }
     if (user == nil) user = save_dir();
     g_crt_on = ini_get("video", "crt", v, sizeof v) && atoi(v) != 0;
+    g_aspect43 = !ini_get("video", "aspect43", v, sizeof v) || atoi(v) != 0;
     [NSFileManager.defaultManager createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:nil];
     snprintf(g_game_dir, sizeof g_game_dir, "%s", game != nil ? game.fileSystemRepresentation : "");
     snprintf(g_user_dir, sizeof g_user_dir, "%s", user.fileSystemRepresentation);
@@ -1472,6 +1585,8 @@ int main(int argc, char **argv)
                 i++;
             } else if (!strcmp(a, "--fullscreen")) {
                 d.startFull = YES;
+            } else if (!strcmp(a, "--no-intro")) {
+                g_opt.no_intro = 1;
             }
             /* anything else (the -psn_ argument old Finders add, Xcode's -NSDocumentRevisionsDebugMode) is not ours */
         }
