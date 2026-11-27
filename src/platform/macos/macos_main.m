@@ -1291,6 +1291,8 @@ static NSString *find_game(void)
     char saved[PATH_MAX];
     int up;
     /* next to the app */
+    dir = [here stringByAppendingPathComponent:@"GAMEDATA"]; /* a ready-to-play copy keeps the files there */
+    if (has_game(dir)) return dir;
     if (has_game(here)) return here;
     dir = [here stringByAppendingPathComponent:@"Worms United"];
     if (has_game(dir)) return dir;

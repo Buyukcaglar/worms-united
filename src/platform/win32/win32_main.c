@@ -16,8 +16,8 @@
  * Alt+Tab) lets it go, a click on the picture takes it again.
  *
  * The original game files are built into a private build (WRM_EMBED_GAME, the resource GAMEPAK) and used
- * unless --game-dir names a folder.  Without them the folder of the original game is looked for next to the
- * program, in _references\dos above it (a source checkout), and in the folder chosen last time; otherwise the
+ * unless --game-dir names a folder.  Without them the folder of the original game is looked for in GAMEDATA
+ * next to the program, in the program's own folder, in _references\dos above it (a source checkout), and in the folder chosen last time; otherwise the
  * player picks it. */
 #define WIN32_LEAN_AND_MEAN
 #ifndef _WIN32_WINNT
@@ -1188,6 +1188,12 @@ static int find_game(wchar_t *out, size_t n, const wchar_t *ini)
     GetModuleFileNameW(NULL, exe, MAX_PATH);
     s = wcsrchr(exe, L'\\');
     if (s != NULL) *s = 0;
+    /* GAMEDATA next to the program: where a ready-to-play copy keeps the original files */
+    _snwprintf(dir, sizeof dir / sizeof dir[0], L"%s\\GAMEDATA", exe);
+    if (has_game(dir)) {
+        _snwprintf(out, n, L"%s", dir);
+        return 1;
+    }
     if (has_game(exe)) {
         _snwprintf(out, n, L"%s", exe);
         return 1;

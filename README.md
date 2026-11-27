@@ -15,8 +15,8 @@ is the one this was made with). The program reads the game's files from the fold
 
 1. Download `Worms64-Windows.zip` from the [latest release](../../releases/latest) and unpack it anywhere.
 2. Start `Worms64.exe`. The first time it asks for the folder Worms United is installed to: the one that holds
-   `WORMS.GOG` (the CD image) and the `BIN` and `DATA` folders. It is remembered afterwards. (Putting
-   `Worms64.exe` into that folder works too.)
+   `WORMS.GOG` (the CD image) and the `BIN` and `DATA` folders. It is remembered afterwards. (No question is asked when the game's
+   files are in a folder named `GAMEDATA` next to `Worms64.exe`, or when `Worms64.exe` is in the game's folder.)
 
 The original files are never changed. What the game writes (settings, teams, scores) goes to a `Save` folder
 next to `Worms64.exe`, or to `%LOCALAPPDATA%\Worms64` when that place is not writable.
