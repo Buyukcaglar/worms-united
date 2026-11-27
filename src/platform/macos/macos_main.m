@@ -17,6 +17,7 @@
  *
  *   Worms64.app/Contents/MacOS/Worms64 [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"]
  *                                             [--log FILE] [--verbose N] [--fullscreen] [--no-intro]
+ *                                             [--crt on|off] [--aspect 4:3|square]
  *
  * The original game files are built into a private build (WRM_EMBED_GAME: Contents/Resources/wormsgame.pak,
  * mapped into memory) and used unless --game-dir names a folder.  Without them the folder of the original game
@@ -1587,6 +1588,12 @@ int main(int argc, char **argv)
                 d.startFull = YES;
             } else if (!strcmp(a, "--no-intro")) {
                 g_opt.no_intro = 1;
+            } else if (!strcmp(a, "--crt")) { /* on | off: for this run (the launcher's setting) */
+                g_crt_on = !strcasecmp(v, "on") || !strcmp(v, "1");
+                i++;
+            } else if (!strcmp(a, "--aspect")) { /* 4:3 | square */
+                g_aspect43 = strcasecmp(v, "square") != 0;
+                i++;
             }
             /* anything else (the -psn_ argument old Finders add, Xcode's -NSDocumentRevisionsDebugMode) is not ours */
         }

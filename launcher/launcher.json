@@ -1,0 +1,28 @@
+{
+  "title": "Worms United 64bit",
+  "repo": "Buyukcaglar/worms-united",
+  "accent": "#c8281e",
+  "note": {
+    "default": "Nothing is compiled: the setup downloads this project's newest Windows release from GitHub (about 3 MB) and points it at your copy. It takes under a minute and needs the installed folder of the DOS game Worms United (the one that holds WORMS.GOG and the BIN folder; the GOG.com release). Windows only."
+  },
+  "game": {
+    "name": "Worms United (DOS)",
+    "files": [
+      "BIN/WRMS.EXE",
+      "WORMS.GOG"
+    ]
+  },
+  "setup": {
+    "windows": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "launcher\\setup.ps1",
+      "-Game",
+      "{game}"
+    ]
+  },
+  "play": "* (recomp).cmd"
+}

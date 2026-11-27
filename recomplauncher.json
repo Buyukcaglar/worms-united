@@ -1,0 +1,146 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Worms United 64bit",
+  "repo": "Buyukcaglar/worms-united",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your installed folder of the DOS game Worms United: the folder that holds the CD image WORMS.GOG and the BIN and DATA folders (the GOG.com release).",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "file": "BIN/WRMS.EXE"
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "Worms64.exe"
+    ],
+    "args": [
+      "--game-dir",
+      "{input:game}"
+    ]
+  },
+  "saves": [
+    "{install}/Save"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{install}/Save"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Full screen",
+      "in": "args",
+      "help": "Starts in full screen instead of a window. Alt+Enter switches while you play.",
+      "choices": [
+        {
+          "label": "Window",
+          "args": []
+        },
+        {
+          "label": "Full screen",
+          "args": [
+            "--fullscreen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scanlines",
+      "label": "CRT scanlines",
+      "in": "args",
+      "help": "The scanline filter of a monitor of the game's time. Alt+S switches while you play.",
+      "choices": [
+        {
+          "label": "As last used",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--crt",
+            "on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--crt",
+            "off"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aspect",
+      "label": "4:3 aspect correction",
+      "in": "args",
+      "help": "Shows the game's 320x200 picture 4:3, as on a monitor of its time, or with square pixels. Alt+A switches while you play.",
+      "choices": [
+        {
+          "label": "As last used",
+          "args": []
+        },
+        {
+          "label": "4:3",
+          "args": [
+            "--aspect",
+            "4:3"
+          ]
+        },
+        {
+          "label": "Square pixels",
+          "args": [
+            "--aspect",
+            "square"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "intro",
+      "label": "Introduction videos",
+      "in": "args",
+      "help": "The logos and the film before the main menu.",
+      "choices": [
+        {
+          "label": "Play",
+          "args": []
+        },
+        {
+          "label": "Skip",
+          "args": [
+            "--no-intro"
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Saves",
+      "help": "Open the folder the game's settings, teams and scores are in.",
+      "open": "saves"
+    }
+  ],
+  "exit_codes": {
+    "1": "It couldn't start: BIN\\WRMS.EXE and the CD image WORMS.GOG weren't both found in your game folder. Pick your game folder again on the game's page.",
+    "3": "It stopped with an error. If your copy is not the GOG.com release of Worms United, its programs may differ from the ones this was built from."
+  },
+  "system": {
+    "windows": {
+      "version": "10"
+    }
+  }
+}

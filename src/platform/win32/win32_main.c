@@ -9,7 +9,7 @@
  * (platform/win32/host_win32.c of that project).
  *
  *   Worms64.exe [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"] [--log FILE]
- *                   [--verbose N] [--fullscreen] [--no-intro]
+ *                   [--verbose N] [--fullscreen] [--no-intro] [--crt on|off] [--aspect 4:3|square]
  *
  * Worms reads the mouse as motion and draws its own pointer, so the window captures the mouse while it is
  * active: the system pointer is hidden and held on the picture.  Ctrl+F10 (or leaving the window with
@@ -1260,7 +1260,7 @@ static void to_utf8(const wchar_t *w, char *out, int n)
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
-    int argc = 0, i, full = 0;
+    int argc = 0, i, full = 0, crt_arg = -1, aspect_arg = -1; /* -1: as in Worms64.ini */
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wchar_t game_dir[MAX_PATH * 2] = L"", user_dir[MAX_PATH * 2] = L"";
     static char start_u8[512];
@@ -1298,6 +1298,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
             i++;
         } else if (!wcscmp(a, L"--fullscreen")) {
             full = 1;
+        } else if (!wcscmp(a, L"--crt")) { /* on | off: for this run (Alt+S still switches and saves) */
+            crt_arg = !_wcsicmp(v, L"on") || !wcscmp(v, L"1");
+            i++;
+        } else if (!wcscmp(a, L"--aspect")) { /* 4:3 | square */
+            aspect_arg = _wcsicmp(v, L"square") != 0;
+            i++;
         } else if (!wcscmp(a, L"--no-activate")) { /* tests: the window opens behind the one in use */
             show = SW_SHOWNOACTIVATE;
         } else if (!wcscmp(a, L"--no-intro")) {
@@ -1317,6 +1323,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     if (user_dir[0] == 0) save_dir(user_dir, sizeof user_dir / sizeof user_dir[0]);
     g_crt_on = GetPrivateProfileIntW(L"video", L"crt", 0, g_ini) != 0;
     g_aspect43 = GetPrivateProfileIntW(L"video", L"aspect43", 1, g_ini) != 0;
+    if (crt_arg >= 0) g_crt_on = crt_arg;
+    if (aspect_arg >= 0) g_aspect43 = aspect_arg;
     CreateDirectoryW(user_dir, NULL);
     to_utf8(game_dir, g_game_dir_u8, (int)sizeof g_game_dir_u8);
     to_utf8(user_dir, g_user_dir_u8, (int)sizeof g_user_dir_u8);

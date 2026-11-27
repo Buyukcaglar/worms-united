@@ -29,6 +29,9 @@ next to `Worms64.exe`, or to `%LOCALAPPDATA%\Worms64` when that place is not wri
 | Ctrl+F10 | let the mouse go / take it again |
 | Alt+F4 | quit |
 
+`Worms64.exe` also takes `--fullscreen`, `--no-intro`, `--crt on|off`, `--aspect 4:3|square` and
+`--game-dir <folder>`.
+
 The game reads the mouse as motion and draws its own pointer, so the window holds the mouse while it is
 active. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. The window's system menu
 (Alt+Space, or a click on the icon in the title bar) has the same commands and the About box. The title bar
@@ -56,6 +59,19 @@ menu the About box; the window follows the system's light or dark appearance.
 
 Everything of the original is there: the introduction and in-game videos, the CD music, the sound effects,
 the landscape generator, teams, options and the league.
+
+## Playing through a launcher
+
+Two launchers can install and start the program for you. Neither contains or downloads the game: both ask for
+the folder of your own Worms United installation (the one with `WORMS.GOG` and `BIN`).
+
+- **[RecompLauncher](https://recomplauncher.com)**: install *Worms United 64bit* there, pick your game folder
+  once and press Play. It starts `Worms64.exe --game-dir <folder>`; its page for the game has the full screen,
+  scanline, aspect and introduction settings and opens the saves, which are in `Save` beside the program.
+- **[sp00nznet's recomp-launcher](https://github.com/sp00nznet/recomp-launcher)** (Windows): from the next
+  tagged version on, the release has `Worms64-Installer-windows-x64.exe`. Until then, in a checkout of this
+  repository, `launcher\setup.ps1 -Game "<folder>"` does the same by hand: it downloads the newest Windows
+  release into `play\` and writes `Worms United (recomp).cmd`, which starts it with your game folder.
 
 ## Building it yourself
 
@@ -101,3 +117,5 @@ The port's own code is under the [MIT License](LICENSE). Worms, Worms Reinforcem
 affiliated with or endorsed by them.
 
 64bit version by Onur BUYUKCAGLAR, with Anthropic Claude AI assistance.
+
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="40"></picture></a> <a href="https://recompstore.com/dev/buyukcaglar"><img alt="Verified developer on RecompStore" src="https://recompstore.com/assets/press/verified-dark.svg" height="40"></a>
