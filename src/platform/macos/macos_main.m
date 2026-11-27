@@ -1467,6 +1467,14 @@ const uint8_t *host_game_pack(size_t *size)
 
 /* ==== start ============================================================================================== */
 static NSString *g_arg_game_dir, *g_arg_user_dir;
+static int g_arg_crt = -1, g_arg_aspect = -1; /* --crt, --aspect: for this run, over Worms64.ini (-1: not given) */
+
+/* the game could not start (no game folder): exit code 1, as on Windows (the launchers tell the player why) */
+static void quit_no_game(void)
+{
+    if (g_logfile != NULL) fflush(g_logfile);
+    exit(1);
+}
 
 static void start_game_thread(void)
 {
@@ -1491,19 +1499,17 @@ static void start_game_thread(void)
     snprintf(g_ini, sizeof g_ini, "%s", settings_file().fileSystemRepresentation);
     [NSApp activateIgnoringOtherApps:YES];
     if (game != nil || host_game_pack(&pack_size) == NULL) { /* else: the built-in files */
-        if (game == nil && (game = find_game()) == nil) {
-            [NSApp terminate:nil];
-            return;
-        }
+        if (game == nil && (game = find_game()) == nil) quit_no_game();
         if (!has_game(game)) {
             alert(@"BIN/WRMS.EXE and the CD image WORMS.GOG were not both found in the game folder.", NSAlertStyleCritical);
-            [NSApp terminate:nil];
-            return;
+            quit_no_game();
         }
     }
     if (user == nil) user = save_dir();
     g_crt_on = ini_get("video", "crt", v, sizeof v) && atoi(v) != 0;
     g_aspect43 = !ini_get("video", "aspect43", v, sizeof v) || atoi(v) != 0;
+    if (g_arg_crt >= 0) g_crt_on = g_arg_crt; /* the View menu still switches and saves */
+    if (g_arg_aspect >= 0) g_aspect43 = g_arg_aspect;
     [NSFileManager.defaultManager createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:nil];
     snprintf(g_game_dir, sizeof g_game_dir, "%s", game != nil ? game.fileSystemRepresentation : "");
     snprintf(g_user_dir, sizeof g_user_dir, "%s", user.fileSystemRepresentation);
@@ -1589,10 +1595,10 @@ int main(int argc, char **argv)
             } else if (!strcmp(a, "--no-intro")) {
                 g_opt.no_intro = 1;
             } else if (!strcmp(a, "--crt")) { /* on | off: for this run (the launcher's setting) */
-                g_crt_on = !strcasecmp(v, "on") || !strcmp(v, "1");
+                g_arg_crt = !strcasecmp(v, "on") || !strcmp(v, "1");
                 i++;
             } else if (!strcmp(a, "--aspect")) { /* 4:3 | square */
-                g_aspect43 = strcasecmp(v, "square") != 0;
+                g_arg_aspect = strcasecmp(v, "square") != 0;
                 i++;
             }
             /* anything else (the -psn_ argument old Finders add, Xcode's -NSDocumentRevisionsDebugMode) is not ours */

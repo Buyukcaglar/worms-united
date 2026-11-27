@@ -19,7 +19,8 @@
   ],
   "start": {
     "program": [
-      "Worms64.exe"
+      "Worms64.exe",
+      "Worms64.app"
     ],
     "args": [
       "--game-dir",
@@ -41,7 +42,7 @@
       "id": "fullscreen",
       "label": "Full screen",
       "in": "args",
-      "help": "Starts in full screen instead of a window. Alt+Enter switches while you play.",
+      "help": "Starts in full screen instead of a window. Alt+Enter (Ctrl+Cmd+F on a Mac) switches while you play.",
       "choices": [
         {
           "label": "Window",
@@ -59,7 +60,7 @@
       "id": "scanlines",
       "label": "CRT scanlines",
       "in": "args",
-      "help": "The scanline filter of a monitor of the game's time. Alt+S switches while you play.",
+      "help": "The scanline filter of a monitor of the game's time. Alt+S (Cmd+Shift+S on a Mac) switches while you play.",
       "choices": [
         {
           "label": "As last used",
@@ -85,7 +86,7 @@
       "id": "aspect",
       "label": "4:3 aspect correction",
       "in": "args",
-      "help": "Shows the game's 320x200 picture 4:3, as on a monitor of its time, or with square pixels. Alt+A switches while you play.",
+      "help": "Shows the game's 320x200 picture 4:3, as on a monitor of its time, or with square pixels. Alt+A (Cmd+Shift+A on a Mac) switches while you play.",
       "choices": [
         {
           "label": "As last used",
@@ -135,12 +136,15 @@
     }
   ],
   "exit_codes": {
-    "1": "It couldn't start: BIN\\WRMS.EXE and the CD image WORMS.GOG weren't both found in your game folder. Pick your game folder again on the game's page.",
+    "1": "It couldn't start: BIN/WRMS.EXE and the CD image WORMS.GOG weren't both found in your game folder. Pick your game folder again on the game's page.",
     "3": "It stopped with an error. If your copy is not the GOG.com release of Worms United, its programs may differ from the ones this was built from."
   },
   "system": {
     "windows": {
       "version": "10"
+    },
+    "macos": {
+      "version": "11"
     }
   }
 }
