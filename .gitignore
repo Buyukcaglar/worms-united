@@ -1,0 +1,9 @@
+/build/
+/build-*/
+/out/
+__pycache__/
+*.pyc
+.vs/
+# the original game and the code generated from it: never published
+/_references/
+/gen/

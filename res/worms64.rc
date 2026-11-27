@@ -1,0 +1,36 @@
+/* worms64.rc - Worms64.exe's resources: the application icon (built by tools/make_icon.ps1 from the
+ * artwork res/worms-icon.png), the manifest and the version information.  The About box's title
+ * (src/platform/win32/win32_main.c) carries the same version. */
+#include <winver.h>
+
+1 ICON "worms64.ico"
+
+1 24 "worms64.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Worms United 64bit (Worms64)"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "InternalName", "Worms64"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Onur BUYUKCAGLAR"
+            VALUE "OriginalFilename", "Worms64.exe"
+            VALUE "ProductName", "Worms United 64bit"
+            VALUE "ProductVersion", "1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

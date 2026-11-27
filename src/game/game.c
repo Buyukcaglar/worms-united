@@ -1,0 +1,151 @@
+/* game.c - the recompiled programs of Worms United and the start of the game.
+ *
+ * The installed game is started by WORMS.BAT: it plays the introduction videos with the CD's player
+ * (D:\FMV\PLAY.EXE /modex <file>.AVI) and then runs C:\BIN\WRMS.EXE, which runs the same player for the
+ * videos it shows itself.  Both DOS/4GW programs are recompiled (gen/<module>); a DOS EXEC of one of them
+ * runs its recompiled code. */
+#include "game.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../rt/rt.h"
+#include "../rt/vfs.h"
+
+extern const RtModuleDef wrms_module; /* BIN\WRMS.EXE: the game */
+extern const RtModuleDef play_module; /* FMV\PLAY.EXE on the CD: the video player */
+
+typedef struct ModuleMap {
+    const char *dos_path;
+    const RtModuleDef *def;
+} ModuleMap;
+
+static const ModuleMap MODULES[] = {
+    {"C:\\BIN\\WRMS.EXE", &wrms_module},
+    {"D:\\FMV\\PLAY.EXE", &play_module},
+};
+
+const RtModuleDef *game_find_module(const char *dos_path)
+{
+    size_t i, l = strlen(dos_path);
+    for (i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {
+        /* with or without the extension ("D:\FMV\PLAY") */
+        if (strcmp(MODULES[i].dos_path, dos_path) == 0) return MODULES[i].def;
+        if (strlen(MODULES[i].dos_path) == l + 4 && strncmp(MODULES[i].dos_path, dos_path, l) == 0)
+            return MODULES[i].def;
+    }
+    return NULL;
+}
+
+/* the CD image of the game folder `dir`: WORMS.GOG in the GOG.com release, or a .ISO/.BIN of another copy */
+static int find_cd_image(const char *dir, char *out, size_t n)
+{
+    static const char *const names[] = {"WORMS.GOG", "WORMS.ISO", "WORMS.BIN", "WORMS.IMG"};
+    size_t i;
+    for (i = 0; i < sizeof names / sizeof names[0]; i++) {
+        char real[64];
+        if (vfs_find_name(dir, names[i], real, sizeof real)) {
+            VFile *f;
+            snprintf(out, n, "%s/%s", dir, real);
+            f = vfs_open(out, "rb");
+            if (f != NULL) {
+                vfs_close(f);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+const char *game_check_dir(const char *dir)
+{
+    static char msg[512];
+    char path[1100], real[64];
+    VFile *f = NULL;
+    if (vfs_find_name(dir, "BIN", real, sizeof real)) {
+        char bin[1100];
+        snprintf(bin, sizeof bin, "%s/%s", dir, real);
+        if (vfs_find_name(bin, "WRMS.EXE", real, sizeof real)) {
+            snprintf(path, sizeof path, "%s/%s", bin, real);
+            f = vfs_open(path, "rb");
+        }
+    }
+    if (f == NULL) {
+        snprintf(msg, sizeof msg, "BIN\\WRMS.EXE was not found in %s.", dir);
+        return msg;
+    }
+    vfs_close(f);
+    if (!find_cd_image(dir, path, sizeof path)) {
+        snprintf(msg, sizeof msg, "The CD image WORMS.GOG was not found in %s.", dir);
+        return msg;
+    }
+    return NULL;
+}
+
+/* run one DOS command line ("D:\FMV\PLAY.EXE /modex D:\FMV\LOGO1.AVI") from C:\ */
+static int run_command(const char *cmd)
+{
+    char prog[256], canon[300], *sp, *c;
+    const RtModuleDef *def;
+    snprintf(prog, sizeof prog, "%s", cmd);
+    sp = strchr(prog, ' ');
+    if (sp) *sp = '\0';
+    if (prog[1] == ':')
+        snprintf(canon, sizeof canon, "%s", prog);
+    else
+        snprintf(canon, sizeof canon, "C:\\%s", prog);
+    for (c = canon; *c; c++) *c = (char)(*c == '/' ? '\\' : toupper((unsigned char)*c));
+    def = game_find_module(canon);
+    if (def == NULL) {
+        rt_log("no recompiled program %s", canon);
+        return 1;
+    }
+    return rt_run_module(def, canon, sp ? cmd + (sp - prog) : "");
+}
+
+int game_main(const GameOptions *opt)
+{
+    char cd[1100];
+    int rc = 0;
+    rt_verbose = opt->verbose;
+    rt_fixed_clock = opt->fixed_clock;
+    /* without a game folder: the original files built into the program, when it has them */
+    if (opt->game_dir == NULL || opt->game_dir[0] == '\0') {
+        size_t size = 0;
+        const uint8_t *pack = host_game_pack(&size);
+        if (pack == NULL || !vfs_set_pack(pack, size)) {
+            rt_log("no game folder given and no game files built in");
+            return 1;
+        }
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s", VFS_PACK_ROOT);
+        rt_log("game files: built in (%u KB)", (unsigned)(size / 1024));
+    } else {
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s", opt->game_dir);
+    }
+    if (!find_cd_image(rt_game_dir, cd, sizeof cd) || !vfs_mount_cd(cd)) {
+        rt_log("the CD image (WORMS.GOG) is missing or cannot be read");
+        return 1;
+    }
+    snprintf(rt_user_dir, sizeof rt_user_dir, "%s", opt->user_dir);
+    host_mkdir(rt_user_dir);
+    dos_init();
+    vga_init();
+    pit_init();
+    kbd_init();
+    audio_init();
+    cd_init();
+    if (opt->start != NULL && opt->start[0]) return run_command(opt->start);
+    if (!opt->no_intro) {
+        /* WORMS.BAT's introduction: the two logos, the film, "arm up" */
+        static const char *const videos[] = {"LOGO2", "LOGO1", "CINADD", "ARMUP"};
+        size_t i;
+        for (i = 0; i < sizeof videos / sizeof videos[0] && !host_should_quit(); i++) {
+            char cmd[128];
+            snprintf(cmd, sizeof cmd, "D:\\FMV\\PLAY.EXE /modex D:\\FMV\\%s.AVI", videos[i]);
+            run_command(cmd);
+        }
+    }
+    if (!host_should_quit()) rc = run_command("C:\\BIN\\WRMS.EXE");
+    return rc;
+}

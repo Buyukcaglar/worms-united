@@ -1,0 +1,80 @@
+# Worms United 64bit
+
+A native 64-bit Windows port of the DOS game **Worms United** (Team17, 1995-96), made by static
+recompilation: the game's original 32-bit DOS programs are translated to C once, and that C code is compiled
+together with a small runtime that stands in for DOS, the DOS extender, the VGA card, the Sound Blaster and
+the CD-ROM drive. No emulator runs underneath; it is the original game logic as a native program.
+
+![The main menu](screenshots/menu.png)
+![A match](screenshots/match.png)
+
+**This repository contains no part of the game.** You need your own copy of Worms United (the GOG.com release
+is the one this was made with). The program reads the game's files from the folder it is installed to.
+
+## Playing
+
+1. Download `Worms64-Windows.zip` from the [latest release](../../releases/latest) and unpack it anywhere.
+2. Start `Worms64.exe`. The first time it asks for the folder Worms United is installed to: the one that holds
+   `WORMS.GOG` (the CD image) and the `BIN` and `DATA` folders. It is remembered afterwards. (Putting
+   `Worms64.exe` into that folder works too.)
+
+The original files are never changed. What the game writes (settings, teams, scores) goes to a `Save` folder
+next to `Worms64.exe`, or to `%LOCALAPPDATA%\Worms64` when that place is not writable.
+
+| Key | |
+|---|---|
+| Alt+Enter | full screen on and off |
+| Alt+S | CRT scanline filter on and off (remembered) |
+| Alt+A | 4:3 aspect correction on and off (on at first, remembered): the 320x200 picture shown 4:3 as on a monitor of its time, or with square pixels |
+| Ctrl+F10 | let the mouse go / take it again |
+| Alt+F4 | quit |
+
+The game reads the mouse as motion and draws its own pointer, so the window holds the mouse while it is
+active. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. The window's system menu
+(Alt+Space, or a click on the icon in the title bar) has the same commands and the About box. The title bar
+and menus follow the Windows light or dark setting.
+
+Everything of the original is there: the introduction and in-game videos, the CD music, the sound effects,
+the landscape generator, teams, options and the league.
+
+## Building it yourself
+
+You need Windows 10 or 11 (x64), Visual Studio 2022 with the C++ tools, CMake, Python 3 with Capstone
+(`pip install capstone`), and your copy of the game.
+
+```
+git clone https://github.com/Buyukcaglar/worms-united
+cd worms-united
+python tools\gen_all.py --game-dir "C:\GOG Games\Worms United"
+.\build.cmd
+```
+
+`gen_all.py` reads `BIN\WRMS.EXE` from the game folder and the video player `FMV\PLAY.EXE` out of the CD image,
+and writes their translation to `gen\` (about 20 MB of C). `build.cmd` then builds `build\Worms64.exe` and
+`build\worms_headless.exe`, a windowless runner for tests (`--help` lists its options).
+
+## How it works
+
+| | |
+|---|---|
+| `tools/le.py`, `discover.py`, `recomp.py` | the recompiler: reads the LE executable, finds its code, writes C |
+| `tools/gen_all.py` | runs it for both programs of the game |
+| `tools/iso.py` | reads files out of the CD image |
+| `src/rt` | the runtime: memory and CPU state, DOS, DPMI, VGA, keyboard, mouse, timer, Sound Blaster, MSCDEX with CD audio, x87 |
+| `src/game` | which DOS program is which translated module, and the start sequence |
+| `src/platform/win32` | the window, input, sound output, About box |
+| `src/video/crt.c` | the scanline filter |
+| `src/platform/macos` | the macOS front end (port in progress) |
+
+Some things the game does that a translator has to deal with: it patches its own code while running
+(constants and even opcodes inside its landscape and sound mixing loops; the translation reads those
+fields from memory at run time), it calls over data, it starts the video player as a second program through the
+DOS extender, and it talks to the CD drive through MSCDEX.
+
+## Licence
+
+The port's own code is under the [MIT License](LICENSE). Worms, Worms Reinforcements and Worms United are
+(c) 1995-96 Team17 Software Ltd; the game and everything in it belong to their owners. This project is not
+affiliated with or endorsed by them.
+
+64bit version by Onur BUYUKCAGLAR, with Anthropic Claude AI assistance.
