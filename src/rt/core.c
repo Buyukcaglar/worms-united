@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "rt.h"
+#include "../game/wide.h"
 #include "sha1.h"
 #include "vfs.h"
 
@@ -104,6 +105,7 @@ static unsigned g_ring_pos;
 static uint32_t g_shadow_esp[4096], g_shadow_fn[4096];
 static int g_shadow_n;
 static int g_shadow_reported;
+extern uint32_t rt_watch_fn; extern int rt_watch_left;
 void rt_trace_enter(uint32_t addr)
 {
     if (g_shadow_n < 4096) {
@@ -113,6 +115,14 @@ void rt_trace_enter(uint32_t addr)
     g_ring[g_ring_pos & 63] = addr;
     g_ring_esp[g_ring_pos & 63] = R.esp;
     g_ring_pos++;
+    if (addr == rt_watch_fn && rt_watch_left > 0) {
+        char line[1024];
+        int k, n = 0;
+        rt_watch_left--;
+        line[0] = 0;
+        for (k = g_shadow_n - 2; k >= 0 && n < 900; k--) n += snprintf(line + n, sizeof line - n, " %06x", g_shadow_fn[k]);
+        rt_log("WATCH %06x eax=%08x edx=%08x ebx=%08x ecx=%08x esi=%08x edi=%08x from:%s", addr, R.eax, R.edx, R.ebx, R.ecx, R.esi, R.edi, line);
+    }
     if (rt_verbose >= 3) rt_log("> %06x esp=%08x eax=%08x edx=%08x ebx=%08x ecx=%08x", addr, R.esp, R.eax, R.edx, R.ebx, R.ecx);
 }
 void rt_trace_leave(uint32_t addr)
@@ -129,6 +139,44 @@ void rt_trace_leave(uint32_t addr)
         g_shadow_n--;
     }
     if (rt_verbose >= 3) rt_log("< %06x esp=%08x ret=%08x eax=%08x", addr, R.esp, RD32(R.esp), R.eax);
+}
+uint32_t rt_watch_fn, rt_watch_lo, rt_watch_hi; /* debugging: RT_WATCH_FN=addr, RT_WATCH_MEM=lo-hi (hex) */
+int rt_watch_left;
+static uint32_t g_mfn[256], g_mcnt[256], g_mlo[256], g_mhi[256];
+void rt_watch_write(uint32_t a)
+{
+    uint32_t f = g_shadow_n > 0 ? g_shadow_fn[g_shadow_n - 1] : 0;
+    int i;
+    for (i = 0; i < 256; i++) {
+        if (g_mfn[i] == f) break;
+        if (!g_mfn[i]) {
+            g_mfn[i] = f;
+            g_mlo[i] = g_mhi[i] = a;
+            break;
+        }
+    }
+    if (i == 256) return;
+    g_mcnt[i]++;
+    if (a < g_mlo[i]) g_mlo[i] = a;
+    if (a > g_mhi[i]) g_mhi[i] = a;
+}
+void rt_watch_dump(void)
+{
+    int i, k;
+    for (i = 0; i < 256; i++)
+        if (g_mfn[i]) {
+            char line[512];
+            int n = 0;
+            line[0] = 0;
+            rt_log("mem writer %06x: %u writes, %06x..%06x", g_mfn[i], g_mcnt[i], g_mlo[i], g_mhi[i]);
+        }
+    (void)k;
+    memset(g_mfn, 0, sizeof g_mfn);
+    memset(g_mcnt, 0, sizeof g_mcnt);
+}
+uint32_t rt_trace_top(void)
+{
+    return g_shadow_n > 0 ? g_shadow_fn[g_shadow_n - 1] : 0;
 }
 static void dump_ring(void)
 {
@@ -649,10 +697,50 @@ void pic_eoi(int master)
     (void)master;
 }
 
+void rt_set_view_width(int w)
+{
+    wide_set_width(w);
+}
+
 static void present(void)
 {
     int w = 0, h = 0;
-    if (vga_render(g_frame, &w, &h, g_pal)) host_present(g_frame, w, h, g_pal);
+    if (!vga_render(g_frame, &w, &h, g_pal)) return;
+    if (w == 320 && h == 200 && vga_page() >= 0) {
+        const uint8_t *rows;
+        int ww, wx, n = wide_page(vga_page(), &rows, &ww, &wx);
+        if (n > 0) {
+            /* the wide playfield, and below it the game's status strip in the middle */
+            static uint8_t wide[WIDE_MAX * 200];
+            int y, i, dark = 0, left = (ww - 320) / 2;
+            uint32_t best = 0xFFFFFFFFu;
+            for (i = 0; i < 256; i++) {
+                uint32_t lum = ((g_pal[i] >> 16) & 255u) * 3u + ((g_pal[i] >> 8) & 255u) * 6u + (g_pal[i] & 255u);
+                if (lum < best) best = lum, dark = i;
+            }
+            for (y = 0; y < n; y++) memcpy(wide + y * ww, rows + y * WIDE_MAX, (size_t)ww);
+            for (; y < h; y++) {
+                memset(wide + y * ww, dark, (size_t)ww);
+                memcpy(wide + y * ww + left, g_frame + y * w, (size_t)w);
+            }
+            host_present(wide, ww, h, g_pal);
+            return;
+        }
+    }
+    host_present(g_frame, w, h, g_pal);
+#ifdef RT_TRACE_CALLS
+    {
+        extern void vga_dump_writers(void);
+        static uint64_t next;
+        uint64_t t = host_time_us();
+        if (t >= next) {
+            rt_log("---- screen %dx%d", w, h);
+            vga_dump_writers();
+            { extern void rt_watch_dump(void); rt_watch_dump(); }
+            next = t + 2000000u;
+        }
+    }
+#endif
 }
 
 void rt_poll(void)

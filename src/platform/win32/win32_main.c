@@ -4,12 +4,13 @@
  *
  * The window follows the system's colour preference (dark or light title bar and menus, changing at once when
  * the preference changes); its system menu has "Full screen" (also Alt+Enter), "CRT scanlines" (also Alt+S;
- * off at first), "4:3 aspect correction" (also Alt+A; on at first; both remembered in Worms64.ini) and the
- * About box, which has the same layout and behaviour as Civ64's
- * (platform/win32/host_win32.c of that project).
+ * off at first), "4:3 aspect correction" (also Alt+A; on at first), "Widescreen" (also Alt+W; on at first: the
+ * match's view is as wide as the window's shape; these three remembered in Worms64.ini) and the About box,
+ * which has the same layout and behaviour as Civ64's (platform/win32/host_win32.c of that project).
  *
  *   Worms64.exe [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"] [--log FILE]
  *                   [--verbose N] [--fullscreen] [--no-intro] [--crt on|off] [--aspect 4:3|square]
+ *                   [--widescreen on|off]
  *
  * Worms reads the mouse as motion and draws its own pointer, so the window captures the mouse while it is
  * active: the system pointer is hidden and held on the picture.  Ctrl+F10 (or leaving the window with
@@ -44,12 +45,13 @@
 #include "../../video/crt.h"
 
 #define APP_CAPTIONW L"Worms United 64bit"
-#define APP_VERSIONW L"1.0.0"
+#define APP_VERSIONW L"1.1.0"
 #define ABOUT_URL L"https://github.com/Buyukcaglar/worms-united"
 #define SC_APP_ABOUT 0x1080u
 #define SC_APP_FULLSCREEN 0x1090u
 #define SC_APP_CRT 0x10A0u
 #define SC_APP_ASPECT 0x10B0u
+#define SC_APP_WIDE 0x10C0u
 #define WM_APP_GAME_DONE (WM_APP + 1)
 #define WM_APP_FATAL (WM_APP + 2)
 
@@ -93,18 +95,43 @@ void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
  * its pixels are square (16:10) */
 static int g_aspect43 = 1;
 
-/* the largest rectangle of the picture's shape in the client area, centred */
+/* widescreen (on unless switched off in the system menu, remembered in Worms64.ini): in a match the view of the
+ * playfield is as wide as the window's shape allows (src/game/wide.c), from the game's 320 columns up to
+ * RT_VIEW_MAX; menus and videos keep their 320 columns, in the middle */
+static int g_wide = 1;
+static int g_view_w = 320; /* the width of the view asked for, in the game's pixels */
+
+/* the client area's shape as a width of the view: 320 columns fill 4:3 (or 16:10 with square pixels) */
+static int view_width_for(int cw, int ch)
+{
+    long long w;
+    if (!g_wide || ch <= 0) return 320;
+    w = (long long)cw * (g_aspect43 ? 240 : 200) / ch;
+    w &= ~3LL;
+    return w < 320 ? 320 : w > RT_VIEW_MAX ? RT_VIEW_MAX : (int)w;
+}
+
+static void update_view_width(HWND h)
+{
+    RECT c;
+    GetClientRect(h, &c);
+    if (c.right <= 0 || c.bottom <= 0) return; /* minimized: as it was */
+    g_view_w = view_width_for(c.right - c.left, c.bottom - c.top);
+    rt_set_view_width(g_view_w);
+}
+
+/* the picture: the largest rectangle of the view's shape in the client area, centred, and in it the frame,
+ * centred (a frame narrower than the view - a menu in widescreen - has bars at its sides) */
 static RECT picture_rect(HWND h)
 {
     RECT c, r;
-    int cw, ch, w, hh, ax = 4, ay = 3;
+    int cw, ch, w, hh, ax, ay, vw = g_view_w, fw = g_fw > 0 ? g_fw : 320;
     GetClientRect(h, &c);
     cw = c.right - c.left;
     ch = c.bottom - c.top;
-    if (!g_aspect43) {
-        ax = g_fw > 0 ? g_fw : 320;
-        ay = g_fh > 0 ? g_fh : 200;
-    }
+    if (fw > vw) vw = fw; /* a frame of a wider view than is now asked for: until the next one */
+    ax = vw;              /* the view's columns ... */
+    ay = g_aspect43 ? 240 : (g_fh > 0 ? g_fh : 200); /* ... over its height in square pixels */
     if ((long long)cw * ay >= (long long)ch * ax) {
         hh = ch;
         w = (int)((long long)ch * ax / ay);
@@ -112,6 +139,7 @@ static RECT picture_rect(HWND h)
         w = cw;
         hh = (int)((long long)cw * ay / ax);
     }
+    if (fw < vw) w = (int)((long long)w * fw / vw);
     r.left = (cw - w) / 2;
     r.top = (ch - hh) / 2;
     r.right = r.left + w;
@@ -567,6 +595,7 @@ static void t_item(Tmpl *t, DWORD style, short x, short y, short cx, short cy, W
 
 static int g_about_dark;
 static HBRUSH g_about_bg, g_about_field;
+static HICON g_about_icon;
 
 static void about_theme(HWND dlg)
 {
@@ -632,9 +661,16 @@ static INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg) {
     case WM_INITDIALOG: {
-        HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON,
-                                       GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
-        if (icon != NULL) SendDlgItemMessageW(dlg, IDC_ABOUT_ICON, STM_SETICON, (WPARAM)icon, 0);
+        /* the icon as large as the three lines of text beside it, loaded at that size from the .ico (it holds
+         * images up to 256 pixels) rather than stretched from the system's small icon size */
+        HWND ic = GetDlgItem(dlg, IDC_ABOUT_ICON);
+        RECT ir;
+        int s;
+        GetClientRect(ic, &ir);
+        s = ir.bottom < ir.right ? ir.bottom : ir.right;
+        g_about_icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, s, s, 0);
+        if (g_about_icon != NULL) SendMessageW(ic, STM_SETICON, (WPARAM)g_about_icon, 0);
+        SetWindowPos(ic, NULL, 0, 0, s, s, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         SetDlgItemTextW(dlg, IDC_ABOUT_LICENSE, g_license);
         g_about_bg = CreateSolidBrush(THEME_DARK_BG);
         g_about_field = CreateSolidBrush(THEME_DARK_FIELD);
@@ -645,7 +681,9 @@ static INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM l)
     case WM_DESTROY:
         if (g_about_bg != NULL) DeleteObject(g_about_bg);
         if (g_about_field != NULL) DeleteObject(g_about_field);
+        if (g_about_icon != NULL) DestroyIcon(g_about_icon);
         g_about_bg = g_about_field = NULL;
+        g_about_icon = NULL;
         break;
     case WM_SETTINGCHANGE:
         if (theme_setting(l)) {
@@ -721,10 +759,10 @@ static void about(void)
     t_str(&t, g_about_title);
     t_word(&t, 9);
     t_str(&t, L"Segoe UI");
-    t_item(&t, WS_CHILD | WS_VISIBLE | SS_ICON, 10, 10, 21, 20, IDC_ABOUT_ICON, 0x0082, L"");
-    t_item(&t, WS_CHILD | WS_VISIBLE | SS_LEFT, 42, 10, 208, 9, 0xFFFF, 0x0082, L"64bit version by Onur BUYUKCAGLAR");
-    t_item(&t, WS_CHILD | WS_VISIBLE | SS_LEFT, 42, 21, 208, 9, 0xFFFF, 0x0082, L"with Anthropic Claude AI assistance");
-    t_item(&t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | SS_LEFT | SS_NOTIFY, 42, 32, 208, 9, IDC_ABOUT_LINK, 0x0082,
+    t_item(&t, WS_CHILD | WS_VISIBLE | SS_ICON | SS_REALSIZECONTROL, 10, 8, 40, 34, IDC_ABOUT_ICON, 0x0082, L"");
+    t_item(&t, WS_CHILD | WS_VISIBLE | SS_LEFT, 50, 10, 200, 9, 0xFFFF, 0x0082, L"64bit version by Onur BUYUKCAGLAR");
+    t_item(&t, WS_CHILD | WS_VISIBLE | SS_LEFT, 50, 21, 200, 9, 0xFFFF, 0x0082, L"with Anthropic Claude AI assistance");
+    t_item(&t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | SS_LEFT | SS_NOTIFY, 50, 32, 200, 9, IDC_ABOUT_LINK, 0x0082,
            ABOUT_URL);
     t_item(&t, WS_CHILD | WS_VISIBLE | SS_LEFT, 10, 48, 240, 9, 0xFFFF, 0x0082, L"Licenses:");
     t_item(&t, WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 10, 59,
@@ -830,8 +868,8 @@ static void mouse_captured(HWND h, LPARAM l)
     int dx = GET_X_LPARAM(l) - c.x, dy = GET_Y_LPARAM(l) - c.y;
     int w = r.right - r.left, hh = r.bottom - r.top, mx, my;
     if ((dx == 0 && dy == 0) || w <= 1 || hh <= 1) return;
-    g_acc_x += dx * 320;
-    g_acc_y += dy * 200;
+    g_acc_x += dx * (g_fw > 0 ? g_fw : 320); /* the frame's columns over the picture's width */
+    g_acc_y += dy * (g_fh > 0 ? g_fh : 200);
     mx = g_acc_x / w;
     my = g_acc_y / hh;
     g_acc_x -= mx * w;
@@ -870,7 +908,18 @@ static void toggle_aspect(HWND h)
     g_aspect43 = !g_aspect43;
     CheckMenuItem(GetSystemMenu(h, FALSE), SC_APP_ASPECT, g_aspect43 ? MF_CHECKED : MF_UNCHECKED);
     if (g_ini[0]) WritePrivateProfileStringW(L"video", L"aspect43", g_aspect43 ? L"1" : L"0", g_ini);
-    update_clip(); /* the picture's rectangle changed */
+    update_view_width(h); /* the same window holds another number of the game's columns */
+    update_clip();        /* the picture's rectangle changed */
+    InvalidateRect(h, NULL, FALSE);
+}
+
+static void toggle_wide(HWND h)
+{
+    g_wide = !g_wide;
+    CheckMenuItem(GetSystemMenu(h, FALSE), SC_APP_WIDE, g_wide ? MF_CHECKED : MF_UNCHECKED);
+    if (g_ini[0]) WritePrivateProfileStringW(L"video", L"widescreen", g_wide ? L"1" : L"0", g_ini);
+    update_view_width(h);
+    update_clip();
     InvalidateRect(h, NULL, FALSE);
 }
 
@@ -887,6 +936,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         AppendMenuW(sm, MF_STRING | (g_crt_on ? MF_CHECKED : MF_UNCHECKED), SC_APP_CRT, L"&CRT scanlines\tAlt+S");
         AppendMenuW(sm, MF_STRING | (g_aspect43 ? MF_CHECKED : MF_UNCHECKED), SC_APP_ASPECT,
                     L"&4:3 aspect correction	Alt+A");
+        AppendMenuW(sm, MF_STRING | (g_wide ? MF_CHECKED : MF_UNCHECKED), SC_APP_WIDE, L"&Widescreen\tAlt+W");
         AppendMenuW(sm, MF_STRING, SC_APP_ABOUT, L"&About " APP_CAPTIONW L"\x2026");
         SetTimer(h, 2, 100, NULL);
         return 0;
@@ -902,6 +952,8 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_SIZE:
         g_minimized = w == SIZE_MINIMIZED;
         update_pause();
+        update_view_width(h);
+        update_clip();
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_GETMINMAXINFO: {
@@ -939,6 +991,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case SC_APP_ASPECT:
             toggle_aspect(h);
             return 0;
+        case SC_APP_WIDE:
+            toggle_wide(h);
+            return 0;
         case SC_KEYMENU:
             if (l != ' ') return 0; /* F10 and Alt alone go to the game; Alt+Space opens the system menu */
             break;
@@ -956,9 +1011,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
             }
             return 0;
         }
-        if (w == VK_RETURN || w == 'S' || w == 'A') {
-            /* Alt+Enter: full screen; Alt+S: the CRT scanline filter.  Neither the key nor the Alt reaches the
-             * game (a key press would skip the intro). */
+        if (w == VK_RETURN || w == 'S' || w == 'A' || w == 'W') {
+            /* Alt+Enter: full screen; Alt+S: the CRT scanline filter; Alt+A: 4:3; Alt+W: widescreen.  Neither
+             * the key nor the Alt reaches the game (a key press would skip the intro). */
             g_alt_used = 1;
             g_swallow[w & 0xFF] = 1;
             if (!(l & (1 << 30))) {
@@ -966,6 +1021,8 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
                     set_fullscreen(!g_full);
                 else if (w == 'S')
                     toggle_crt(h);
+                else if (w == 'W')
+                    toggle_wide(h);
                 else
                     toggle_aspect(h);
             }
@@ -1260,7 +1317,7 @@ static void to_utf8(const wchar_t *w, char *out, int n)
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
-    int argc = 0, i, full = 0, crt_arg = -1, aspect_arg = -1; /* -1: as in Worms64.ini */
+    int argc = 0, i, full = 0, crt_arg = -1, aspect_arg = -1, wide_arg = -1; /* -1: as in Worms64.ini */
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wchar_t game_dir[MAX_PATH * 2] = L"", user_dir[MAX_PATH * 2] = L"";
     static char start_u8[512];
@@ -1304,6 +1361,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         } else if (!wcscmp(a, L"--aspect")) { /* 4:3 | square */
             aspect_arg = _wcsicmp(v, L"square") != 0;
             i++;
+        } else if (!wcscmp(a, L"--widescreen")) { /* on | off: for this run (Alt+W still switches and saves) */
+            wide_arg = !_wcsicmp(v, L"on") || !wcscmp(v, L"1");
+            i++;
         } else if (!wcscmp(a, L"--no-activate")) { /* tests: the window opens behind the one in use */
             show = SW_SHOWNOACTIVATE;
         } else if (!wcscmp(a, L"--no-intro")) {
@@ -1325,6 +1385,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     g_aspect43 = GetPrivateProfileIntW(L"video", L"aspect43", 1, g_ini) != 0;
     if (crt_arg >= 0) g_crt_on = crt_arg;
     if (aspect_arg >= 0) g_aspect43 = aspect_arg;
+    g_wide = GetPrivateProfileIntW(L"video", L"widescreen", 1, g_ini) != 0;
+    if (wide_arg >= 0) g_wide = wide_arg;
     CreateDirectoryW(user_dir, NULL);
     to_utf8(game_dir, g_game_dir_u8, (int)sizeof g_game_dir_u8);
     to_utf8(user_dir, g_user_dir_u8, (int)sizeof g_user_dir_u8);
@@ -1346,18 +1408,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     wc.lpszClassName = L"Worms64Window";
     RegisterClassExW(&wc);
 
-    /* the largest whole multiple of 320x240 that fits 85% of the work area */
+    /* the largest whole multiple of 320x240 (widescreen: of a 16:9 picture as tall) that fits 85% of the work
+     * area */
     {
         RECT work;
+        int bw = g_wide ? 427 : 320;
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         for (scale = 6; scale > 1; scale--)
-            if (320 * scale <= (work.right - work.left) * 85 / 100 && 240 * scale <= (work.bottom - work.top) * 85 / 100)
+            if (bw * scale <= (work.right - work.left) * 85 / 100 && 240 * scale <= (work.bottom - work.top) * 85 / 100)
                 break;
+        wr.left = 0;
+        wr.top = 0;
+        wr.right = g_wide ? 240 * scale * 16 / 9 : 320 * scale;
+        wr.bottom = 240 * scale;
     }
-    wr.left = 0;
-    wr.top = 0;
-    wr.right = 320 * scale;
-    wr.bottom = 240 * scale;
     AdjustWindowRectEx(&wr, WS_OVERLAPPEDWINDOW, FALSE, 0);
     g_hwnd = CreateWindowExW(0, wc.lpszClassName, APP_CAPTIONW, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                              wr.right - wr.left, wr.bottom - wr.top, NULL, NULL, inst, NULL);

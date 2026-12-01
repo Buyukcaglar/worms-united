@@ -15,7 +15,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from iso import Iso  # noqa: E402
 
 MODULES = [
-    ("BIN/WRMS.EXE", "wrms"),      # the game (installed folder)
+    # the game (installed folder).  Hooked for the wide view (src/game/wide.c): the frame function, the layers and
+    # their composer, the copy of the playfield to the screen, and the frame's steps that draw at fixed places
+    ("BIN/WRMS.EXE", "wrms", "--hook", "4052d1,406d51,4302cc,4371a7,"
+     "40118a,401fc8,403c99,403f55,404a32,404c24,4050fc,4051c1,40115c,410593,417f59,43761f,4026f3,4025a1,401dc5,4069a1"),
     ("FMV/PLAY.EXE", "play"),      # the video player (CD image)
 ]
 CD_IMAGES = ("WORMS.GOG", "WORMS.ISO", "WORMS.BIN", "WORMS.IMG")

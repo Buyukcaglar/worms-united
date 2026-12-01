@@ -109,6 +109,32 @@
       ]
     },
     {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "in": "args",
+      "help": "In a match, the view of the playfield as wide as the window or screen (16:9: 428 columns instead of 320), with nothing stretched. Alt+W switches while you play.",
+      "choices": [
+        {
+          "label": "As last used",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--widescreen",
+            "on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--widescreen",
+            "off"
+          ]
+        }
+      ]
+    },
+    {
       "id": "intro",
       "label": "Introduction videos",
       "in": "args",

@@ -136,8 +136,16 @@ RT_INLINE uint32_t RD32(uint32_t a)
     memcpy(&v, M + (a & RT_MEM_MASK), 4);
     return v;
 }
+#ifdef RT_TRACE_CALLS
+extern uint32_t rt_watch_lo, rt_watch_hi;
+void rt_watch_write(uint32_t a);
+#define RT_WATCH(a) do { if ((uint32_t)((a) - rt_watch_lo) < rt_watch_hi) rt_watch_write(a); } while (0)
+#else
+#define RT_WATCH(a) ((void)0)
+#endif
 RT_INLINE void WR8(uint32_t a, uint32_t v)
 {
+    RT_WATCH(a);
     if (RT_IS_VGA(a)) {
         vga_write8(a, (uint8_t)v);
         return;
@@ -146,6 +154,7 @@ RT_INLINE void WR8(uint32_t a, uint32_t v)
 }
 RT_INLINE void WR16(uint32_t a, uint32_t v)
 {
+    RT_WATCH(a);
     uint16_t w = (uint16_t)v;
     if (RT_IS_VGA(a) || RT_IS_VGA(a + 1u)) {
         WR8(a, w & 0xFFu);
@@ -156,6 +165,7 @@ RT_INLINE void WR16(uint32_t a, uint32_t v)
 }
 RT_INLINE void WR32(uint32_t a, uint32_t v)
 {
+    RT_WATCH(a);
     if (RT_IS_VGA(a) || RT_IS_VGA(a + 3u)) {
         WR8(a, v & 0xFFu);
         WR8(a + 1u, (v >> 8) & 0xFFu);

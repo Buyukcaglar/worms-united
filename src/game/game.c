@@ -8,6 +8,7 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../rt/rt.h"
@@ -109,6 +110,19 @@ int game_main(const GameOptions *opt)
     char cd[1100];
     int rc = 0;
     rt_verbose = opt->verbose;
+#ifdef RT_TRACE_CALLS
+    {
+        extern uint32_t rt_watch_fn, rt_watch_lo, rt_watch_hi;
+        extern int rt_watch_left;
+        const char *e = getenv("RT_WATCH_FN"), *m = getenv("RT_WATCH_MEM");
+        if (e) rt_watch_fn = (uint32_t)strtoul(e, NULL, 16), rt_watch_left = getenv("RT_WATCH_N") ? atoi(getenv("RT_WATCH_N")) : 6;
+        if (m) {
+            char *q;
+            rt_watch_lo = (uint32_t)strtoul(m, &q, 16);
+            rt_watch_hi = (uint32_t)strtoul(q + 1, NULL, 16) - rt_watch_lo;
+        }
+    }
+#endif
     rt_fixed_clock = opt->fixed_clock;
     /* without a game folder: the original files built into the program, when it has them */
     if (opt->game_dir == NULL || opt->game_dir[0] == '\0') {

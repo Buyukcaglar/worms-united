@@ -49,7 +49,7 @@
 #endif
 
 #ifndef WRM_VERSION
-#define WRM_VERSION "1.0.0"
+#define WRM_VERSION "1.1.0"
 #endif
 #define APP_CAPTION @"Worms United 64bit"
 #define APP_NAME @"Worms64"

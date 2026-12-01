@@ -17,6 +17,12 @@ static uint8_t g_dac[256][3], g_dac_widx, g_dac_ridx, g_dac_comp, g_dac_rcomp, g
 static uint8_t g_misc = 0x63;
 static int g_mode = 3;
 int vga_retrace_reads;
+/* the wide view (src/game/wide.c): while vga_inhibit is set, writes to the screen and to the registers are
+ * dropped; vga_wide_valid[page] says that page (one of the four of the 320x200 planar mode) still shows the
+ * playfield the game copied there, which every other write to its playfield rows ends */
+int vga_inhibit, vga_wide_owner;
+uint8_t vga_wide_valid[4];
+#define PLAYFIELD_BYTES (168u * 80u)
 
 /* ---- standard register sets (as the BIOS programs them) --------------------------------------------- */
 typedef struct ModeRegs {
@@ -121,6 +127,7 @@ void vga_set_mode(int mode)
         break;
     }
     g_mode = mode;
+    memset(vga_wide_valid, 0, sizeof vga_wide_valid);
     if (clear) memset(g_plane, 0, sizeof g_plane);
     if (mode != 3) default_dac();
     M[0x449] = (uint8_t)mode;
@@ -194,12 +201,48 @@ static uint8_t alu(uint8_t v, uint8_t latch)
     }
 }
 
+#ifdef RT_TRACE_CALLS
+/* debugging: which guest functions write to the screen (printed with rt_dump_guest) */
+uint32_t rt_trace_top(void);
+static uint32_t g_wfn[64], g_wcnt[64], g_wlo[64], g_whi[64];
+void vga_dump_writers(void)
+{
+    int i;
+    for (i = 0; i < 64; i++)
+        if (g_wfn[i]) rt_log("vga writer %06x: %u bytes, %05x..%05x", g_wfn[i], g_wcnt[i], g_wlo[i], g_whi[i]);
+    memset(g_wfn, 0, sizeof g_wfn);
+    memset(g_wcnt, 0, sizeof g_wcnt);
+}
+static void note_writer(uint32_t a)
+{
+    uint32_t f = rt_trace_top();
+    int i;
+    for (i = 0; i < 64; i++) {
+        if (g_wfn[i] == f) break;
+        if (!g_wfn[i]) {
+            g_wfn[i] = f;
+            g_wlo[i] = g_whi[i] = a;
+            break;
+        }
+    }
+    if (i == 64) return;
+    g_wcnt[i]++;
+    if (a < g_wlo[i]) g_wlo[i] = a;
+    if (a > g_whi[i]) g_whi[i] = a;
+}
+#endif
+
 void vga_write8(uint32_t a, uint8_t v)
 {
     uint32_t off;
     int p;
+#ifdef RT_TRACE_CALLS
+    note_writer(a);
+#endif
     uint8_t mask = g_seq[2] & 0x0F;
+    if (vga_inhibit) return;
     if (!map_offset(a, &off)) return;
+    if (!vga_wide_owner && vga_wide_valid[off >> 14] && (off & 0x3FFFu) < PLAYFIELD_BYTES) vga_wide_valid[off >> 14] = 0;
     if (g_seq[4] & 0x08) { /* chain 4: the mode 13h fast path */
         p = (int)(off & 3u);
         if (mask & (1 << p)) {
@@ -318,6 +361,7 @@ uint8_t vga_port_in(uint16_t port)
 
 void vga_port_out(uint16_t port, uint8_t v)
 {
+    if (vga_inhibit) return;
     switch (port) {
     case 0x3C0:
         if (!g_attr_flip)
@@ -399,6 +443,14 @@ void vga_attr_set(int idx, uint8_t v)
 int vga_mode(void)
 {
     return g_mode;
+}
+
+/* the screen page shown (0..3), when the mode is the planar 320x200 one with four pages; else -1 */
+int vga_page(void)
+{
+    uint32_t start = ((uint32_t)g_crtc[0x0C] << 8) | g_crtc[0x0D];
+    if ((g_seq[4] & 0x08) || !(g_attr[0x10] & 0x40) || (start & 0x3FFFu)) return -1;
+    return (int)(start >> 14);
 }
 
 /* ---- rendering ------------------------------------------------------------------------------------------ */

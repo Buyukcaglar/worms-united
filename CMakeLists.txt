@@ -39,6 +39,7 @@ add_library(wormscore STATIC
   src/rt/sha1.c
   src/rt/vfs.c
   src/game/game.c
+  src/game/wide.c
   ${GEN_SOURCES})
 target_include_directories(wormscore PUBLIC src)
 option(RT_TRACE_CALLS "record guest function entries (debugging)" OFF)
@@ -115,7 +116,7 @@ if(WIN32)
   target_compile_definitions(worms_headless PRIVATE _CRT_SECURE_NO_WARNINGS)
 elseif(APPLE)
   enable_language(OBJC)
-  set(WRM_VERSION "1.0.0")
+  set(WRM_VERSION "1.1.0")
 
   # the app icon: the badge of res/worms-icon.png on a tile of the macOS icon shape, at every size an .icns
   # holds (sips + iconutil)

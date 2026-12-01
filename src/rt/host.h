@@ -78,6 +78,13 @@ int rt_mouse_relative(void);
  * handler); such a program draws its own pointer, so the front end may hide the system's.  The launcher does
  * not use the mouse and draws no pointer. */
 int rt_mouse_used(void);
+/* widescreen: the width of the playfield's view in the game's pixels, from 320 (the game's own, also for any
+ * smaller value) to RT_VIEW_MAX, in steps of 4.  A match is then presented as frames of that width and 200 rows
+ * (the playfield over the whole width, the status strip in the middle); menus, videos and the zoomed out views
+ * stay 320 wide: the front end shows each frame in a picture of the wide shape, a narrower frame in its middle.
+ * May be changed at any time (the next frame of the match has the new width). */
+#define RT_VIEW_MAX 640
+void rt_set_view_width(int w);
 /* pause/resume the game thread at its next poll (e.g. while a modal dialog is open) */
 void rt_set_paused(int paused);
 

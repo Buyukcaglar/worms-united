@@ -75,9 +75,10 @@ class Func:
 
 
 class Recompiler:
-    def __init__(self, path: str, prefix: str, reloc: bool = False):
+    def __init__(self, path: str, prefix: str, reloc: bool = False, hooks=()):
         self.path = path
         self.prefix = prefix
+        self.hooks = set(hooks)
         # programs run relocated by IMAGE_BIAS (src/rt/rt.h RT_IMAGE_BIAS); drivers keep their link address
         self.img = LEImage.load(path, 0 if reloc else IMAGE_BIAS)
         # reloc: an image that its host program loads and relocates at run time (an AIL/32 driver).  Every
@@ -506,6 +507,8 @@ class Recompiler:
                "#pragma once", '#include "rt/recomp.h"']
         if self.reloc:
             hdr.append(f"extern uint32_t {P}_delta; /* run-time load address minus link-time address */")
+        if self.hooks:
+            hdr.append(f"int {P}_hook(uint32_t addr); /* src/game: non-zero when it handled the call (and returned from it) */")
         for e in entries:
             hdr.append(f"void {self.fname(e)}(void);")
         files = []
@@ -578,6 +581,9 @@ class Recompiler:
         out = [f"void {self.fname(f.entry)}(void)", "{"]
         out.append("    uint32_t ea, t0, t1, t2; (void)ea; (void)t0; (void)t1; (void)t2;")
         out.append(f"    RT_ENTER(0x{f.entry:x}u);")
+        if f.entry in self.hooks:
+            # a hooked function: the game layer may do its work instead (it then also returns for it)
+            out.append(f"    if ({self.prefix}_hook(0x{f.entry:x}u)) return;")
         addrs = f.addrs
         if addrs[0] != f.entry:
             # blocks below the entry (shared epilogues): start at the entry
@@ -1339,11 +1345,16 @@ def main() -> None:
     ap.add_argument("prefix")
     ap.add_argument("outdir")
     ap.add_argument("--reloc", action="store_true", help="an AIL/32 driver loaded and relocated at run time")
+    ap.add_argument("--hook", default="", help="run-time addresses (hex, comma separated) of functions that call "
+                    "PREFIX_hook(addr) first and return when it answers non-zero")
     args = ap.parse_args()
     with open(args.exe, "rb") as fh:
         sha1 = hashlib.sha1(fh.read()).hexdigest()
-    r = Recompiler(args.exe, args.prefix, args.reloc)
+    r = Recompiler(args.exe, args.prefix, args.reloc, {int(h, 16) for h in args.hook.split(",") if h})
     r.build_funcs()
+    missing = [hex(h) for h in r.hooks if h not in r.funcs]
+    if missing:
+        sys.exit(f"--hook: not a function entry: {missing}")
     r.compute_flags_out()
     r.emit_all(args.outdir, sha1)
     fo = [hex(f.entry) for f in r.funcs.values() if f.flags_out]

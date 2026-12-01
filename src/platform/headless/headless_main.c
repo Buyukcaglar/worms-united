@@ -4,7 +4,7 @@
  *
  *   worms_headless --game-dir DIR [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"] [--seconds N]
  *                 [--dump DIR] [--dump-every MS] [--input "ms:key[:up],..."] [--verbose N] [--log FILE]
- *                 [--wav FILE] [--virtual-time STEP_US]
+ *                 [--wav FILE] [--virtual-time STEP_US] [--wide COLUMNS]
  *
  * --virtual-time runs on a virtual clock (each clock reading advances it by STEP_US microseconds, a sleep by
  * its length): runs repeat exactly and go as fast as the machine allows; times in --seconds/--input are then
@@ -40,7 +40,7 @@ typedef struct Ev {
     int up;
     int x, y;
 } Ev;
-static Ev g_ev[256];
+static Ev g_ev[4096];
 static int g_nev, g_iev;
 
 int host_audio_rate(void)
@@ -161,9 +161,9 @@ static uint32_t key_code(const char *k)
 
 static void parse_input(const char *s)
 {
-    char buf[4096], *tok, *save = NULL;
+    static char buf[65536], *tok, *save = NULL;
     snprintf(buf, sizeof buf, "%s", s);
-    for (tok = strtok_s(buf, ",", &save); tok && g_nev < 256; tok = strtok_s(NULL, ",", &save)) {
+    for (tok = strtok_s(buf, ",", &save); tok && g_nev < 4096; tok = strtok_s(NULL, ",", &save)) {
         Ev *e = &g_ev[g_nev];
         char *c = strchr(tok, ':');
         if (!c) continue;
@@ -176,7 +176,7 @@ static void parse_input(const char *s)
             c = strchr(c, '@') + 1;
             e->x = atoi(c);
             e->y = atoi(strchr(c, ';') ? strchr(c, ';') + 1 : c);
-            if (e->kind != 3 && e->kind != 5 && g_nev + 1 < 256) { /* a click: the button is held for 150 ms, as by a hand */
+            if (e->kind != 3 && e->kind != 5 && g_nev + 1 < 4096) { /* a click: the button is held for 150 ms, as by a hand */
                 Ev *u = &g_ev[++g_nev];
                 *u = *e;
                 u->kind = 4;
@@ -192,7 +192,7 @@ static void parse_input(const char *s)
             }
             e->code = key_code(c);
             e->up = only == 2;
-            if (only == 0 && g_nev + 1 < 256) {
+            if (only == 0 && g_nev + 1 < 4096) {
                 Ev *r = &g_ev[++g_nev];
                 *r = *e;
                 r->up = 1;
@@ -293,6 +293,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--user-dir")) opt.user_dir = v, i++;
         else if (!strcmp(a, "--start")) opt.start = v, i++;
         else if (!strcmp(a, "--no-intro")) opt.no_intro = 1;
+        else if (!strcmp(a, "--wide")) rt_set_view_width(atoi(v)), i++;
         else if (!strcmp(a, "--seconds")) seconds = atof(v), i++;
         else if (!strcmp(a, "--dump")) g_dump_dir = v, host_mkdir(v), i++;
         else if (!strcmp(a, "--dump-every")) g_dump_every = (uint32_t)atoi(v), i++;

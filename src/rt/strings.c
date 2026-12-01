@@ -38,6 +38,9 @@ void rt_movs(int size, int rep, uint32_t sbase)
         uint32_t n = R.ecx * (uint32_t)size, s = sbase + R.esi, d = R.es_base + R.edi;
         /* forward copy semantics: memmove differs only when the destination starts inside the source */
         if (plain(s, n) && plain(d, n) && !(d > s && d < s + n)) {
+#ifdef RT_TRACE_CALLS
+            if (d < rt_watch_lo + rt_watch_hi && d + n > rt_watch_lo) rt_watch_write(d < rt_watch_lo ? rt_watch_lo : d);
+#endif
             memcpy(M + d, M + s, n);
             R.esi += n;
             R.edi += n;
@@ -65,6 +68,9 @@ void rt_stos(int size, int rep)
     if (!R.df && R.ecx) {
         uint32_t n = R.ecx * (uint32_t)size, d = R.es_base + R.edi;
         if (plain(d, n)) {
+#ifdef RT_TRACE_CALLS
+            if (d < rt_watch_lo + rt_watch_hi && d + n > rt_watch_lo) rt_watch_write(d < rt_watch_lo ? rt_watch_lo : d);
+#endif
             if (size == 1 || v == 0u || (size == 2 && ((v & 0xFF) == (v >> 8))) ||
                 (size == 4 && v == (v & 0xFFu) * 0x01010101u)) {
                 memset(M + d, (int)(v & 0xFF), n);

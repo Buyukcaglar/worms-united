@@ -104,6 +104,7 @@ void vga_port_out(uint16_t port, uint8_t v);
 /* render the current screen as indices + palette; returns 0 when nothing is visible (text mode) */
 int vga_render(uint8_t *pixels, int *w, int *h, uint32_t *palette);
 extern int vga_retrace_reads;
+int vga_page(void);
 
 void pit_init(void);
 void pit_port_out(uint16_t port, uint8_t v);

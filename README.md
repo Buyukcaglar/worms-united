@@ -26,11 +26,19 @@ next to `Worms64.exe`, or to `%LOCALAPPDATA%\Worms64` when that place is not wri
 | Alt+Enter | full screen on and off |
 | Alt+S | CRT scanline filter on and off (remembered) |
 | Alt+A | 4:3 aspect correction on and off (on at first, remembered): the 320x200 picture shown 4:3 as on a monitor of its time, or with square pixels |
+| Alt+W | widescreen on and off (on at first, remembered): see below |
 | Ctrl+F10 | let the mouse go / take it again |
 | Alt+F4 | quit |
 
-`Worms64.exe` also takes `--fullscreen`, `--no-intro`, `--crt on|off`, `--aspect 4:3|square` and
-`--game-dir <folder>`.
+`Worms64.exe` also takes `--fullscreen`, `--no-intro`, `--crt on|off`, `--aspect 4:3|square`,
+`--widescreen on|off` and `--game-dir <folder>`.
+
+**Widescreen.** In a match the view of the playfield is as wide as the window: on a 16:9 screen you see 428
+columns of the landscape instead of the game's 320 (up to 640 in a wider window), with nothing stretched.
+The game itself still plays in its own 320 columns in the middle of the view: the clock, the messages, the
+weapon panel and the in-game menu are where the game puts them in those columns, the status strip below
+stays 320 wide, and the camera moves as it always did. Menus, videos and the zoomed-out view of the landscape
+keep their 4:3 picture, with bars at the sides. The window opens 16:9; give it any shape you like.
 
 The game reads the mouse as motion and draws its own pointer, so the window holds the mouse while it is
 active. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. The window's system menu
@@ -67,11 +75,11 @@ the folder of your own Worms United installation (the one with `WORMS.GOG` and `
 
 - **[RecompLauncher](https://recomplauncher.com)**: install *Worms United 64bit* there, pick your game folder
   once and press Play. It starts `Worms64.exe --game-dir <folder>`; its page for the game has the full screen,
-  scanline, aspect and introduction settings and opens the saves, which are in `Save` beside the program.
-- **[sp00nznet's recomp-launcher](https://github.com/sp00nznet/recomp-launcher)** (Windows): from the next
-  tagged version on, the release has `Worms64-Installer-windows-x64.exe`. Until then, in a checkout of this
-  repository, `launcher\setup.ps1 -Game "<folder>"` does the same by hand: it downloads the newest Windows
-  release into `play\` and writes `Worms United (recomp).cmd`, which starts it with your game folder.
+  scanline, aspect, widescreen and introduction settings and opens the saves, which are in `Save` beside the program.
+- **[sp00nznet's recomp-launcher](https://github.com/sp00nznet/recomp-launcher)** (Windows): it reads this
+  repository's `launcher/launcher.json`. Its setup downloads the newest Windows release into `play\` and writes
+  `Worms United (recomp).cmd`, which starts it with your game folder. Without the launcher, in a checkout of
+  this repository, `launcher\setup.ps1 -Game "<folder>"` does the same by hand.
 
 ## Building it yourself
 
