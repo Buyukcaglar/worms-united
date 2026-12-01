@@ -5,7 +5,8 @@
  *
  * - the window and its About box follow the system's dark or light appearance (AppKit does this by itself);
  * - the View menu has "Full Screen" (Ctrl+Cmd+F, native macOS full screen on the window's own display),
- *   "CRT Scanlines" (Cmd+Shift+S; off at first) and "4:3 Aspect Correction" (Cmd+Shift+A; on at first; both
+ *   "CRT Scanlines" (Cmd+Shift+S; off at first), "4:3 Aspect Correction" (Cmd+Shift+A; on at first) and
+ *   "Widescreen" (Cmd+Shift+W; on at first: the match's view is as wide as the window's shape; these three
  *   remembered in Worms64.ini); the app menu has the About box;
  * - Worms reads the mouse as motion and draws its own pointer, so the window captures the mouse while the game
  *   has the focus: the system pointer is hidden and held, its motion goes to the game.  Ctrl+F10 (or another
@@ -17,7 +18,7 @@
  *
  *   Worms64.app/Contents/MacOS/Worms64 [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"]
  *                                             [--log FILE] [--verbose N] [--fullscreen] [--no-intro]
- *                                             [--crt on|off] [--aspect 4:3|square]
+ *                                             [--crt on|off] [--aspect 4:3|square] [--widescreen on|off]
  *
  * The original game files are built into a private build (WRM_EMBED_GAME: Contents/Resources/wormsgame.pak,
  * mapped into memory) and used unless --game-dir names a folder.  Without them the folder of the original game
@@ -186,6 +187,7 @@ static atomic_int g_present_pending;
 - (void)showFrame;
 - (NSRect)pictureRect;
 - (void)idleHide;
+- (void)pictureMoved;
 @end
 static SynView *g_view;
 
@@ -210,6 +212,29 @@ void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
  * 320x200 picture fills a 4:3 rectangle, as on the monitors it was made for (pixels taller than wide); off,
  * its pixels are square (16:10) */
 static int g_aspect43 = 1;
+
+/* widescreen (on unless switched off in the View menu, remembered in Worms64.ini): in a match the view of the
+ * playfield is as wide as the window's shape allows (src/game/wide.c), from the game's 320 columns up to
+ * RT_VIEW_MAX; menus and videos keep their 320 columns, in the middle */
+static int g_wide = 1;
+static int g_view_w = 320; /* the width of the view asked for, in the game's pixels */
+
+/* the view's shape as a width of the game's view: 320 columns fill 4:3 (or 16:10 with square pixels) */
+static int view_width_for(CGFloat cw, CGFloat ch)
+{
+    long w;
+    if (!g_wide || ch <= 0) return 320;
+    w = (long)(cw * (g_aspect43 ? 240 : 200) / ch);
+    w &= ~3L;
+    return w < 320 ? 320 : w > RT_VIEW_MAX ? RT_VIEW_MAX : (int)w;
+}
+
+static void update_view_width(NSSize size)
+{
+    if (size.width <= 0 || size.height <= 0) return;
+    g_view_w = view_width_for(size.width, size.height);
+    rt_set_view_width(g_view_w);
+}
 
 /* ---- the CRT scanline filter (src/video/crt.c), off unless chosen in the View menu ---- */
 static int g_crt_on;
@@ -663,8 +688,8 @@ static void motion(CGFloat dx, CGFloat dy)
     NSRect r = [g_view pictureRect];
     int mx, my;
     if (r.size.width <= 1 || r.size.height <= 1) return;
-    g_acc_x += dx * 320.0 / r.size.width;
-    g_acc_y += dy * 200.0 / r.size.height;
+    g_acc_x += dx * (g_fw > 0 ? g_fw : 320) / r.size.width; /* the frame's columns over the picture's width */
+    g_acc_y += dy * (g_fh > 0 ? g_fh : 200) / r.size.height;
     mx = (int)g_acc_x; /* towards zero: the rest stays for the next motion */
     my = (int)g_acc_y;
     g_acc_x -= mx;
@@ -676,6 +701,7 @@ static void motion(CGFloat dx, CGFloat dy)
 @implementation SynView {
     CALayer *_picture;
     NSCursor *_blank;
+    int _shownW; /* the width of the frame shown last */
 }
 
 - (instancetype)initWithFrame:(NSRect)frame
@@ -716,16 +742,17 @@ static void motion(CGFloat dx, CGFloat dy)
 {
 }
 
-/* the largest rectangle of the picture's shape (4:3, or the frame's own with square pixels) in the view,
- * centred, on whole device pixels */
+/* the picture: the largest rectangle of the view's shape (4:3 for 320 columns, or square pixels; wider in
+ * widescreen) in the view, centred, and in it the frame, centred (a frame narrower than the view - a menu in
+ * widescreen - has bars at its sides); on whole device pixels */
 - (NSRect)pictureRect
 {
     NSRect b = self.bounds, r;
-    CGFloat w, h, ax = 4, ay = 3;
-    if (!g_aspect43) {
-        ax = g_fw > 0 ? g_fw : 320;
-        ay = g_fh > 0 ? g_fh : 200;
-    }
+    int vw = g_view_w, fw = g_fw > 0 ? g_fw : 320;
+    CGFloat w, h, ax, ay;
+    if (fw > vw) vw = fw; /* a frame of a wider view than is now asked for: until the next one */
+    ax = vw;              /* the view's columns ... */
+    ay = g_aspect43 ? 240 : (g_fh > 0 ? g_fh : 200); /* ... over its height in square pixels */
     if (b.size.width * ay >= b.size.height * ax) {
         h = b.size.height;
         w = h * ax / ay;
@@ -733,6 +760,7 @@ static void motion(CGFloat dx, CGFloat dy)
         w = b.size.width;
         h = w * ay / ax;
     }
+    if (fw < vw) w = w * fw / vw;
     r = NSMakeRect((b.size.width - w) / 2, (b.size.height - h) / 2, w, h);
     return [self backingAlignedRect:r options:NSAlignAllEdgesNearest];
 }
@@ -772,6 +800,18 @@ static void show_stats(uint64_t t0, int dw, int dh)
     os_unfair_lock_lock(&g_frame_lock);
     fw = g_fw;
     fh = g_fh;
+    if (fw != _shownW) { /* a match's wide frame or a menu's 320 columns: the picture's rectangle changed */
+        _shownW = fw;
+        os_unfair_lock_unlock(&g_frame_lock);
+        [self pictureMoved];
+        os_unfair_lock_lock(&g_frame_lock);
+        fw = g_fw;
+        fh = g_fh;
+        r = [self pictureRect];
+        px = [self convertRectToBacking:r];
+        dw = (int)(px.size.width + 0.5);
+        dh = (int)(fabs(px.size.height) + 0.5);
+    }
     src = fw > 0 ? (uint32_t *)malloc((size_t)fw * (size_t)fh * 4u) : NULL;
     if (src != NULL) memcpy(src, g_frame, (size_t)fw * (size_t)fh * 4u);
     os_unfair_lock_unlock(&g_frame_lock);
@@ -806,8 +846,24 @@ static void show_stats(uint64_t t0, int dw, int dh)
 - (void)setFrameSize:(NSSize)size
 {
     [super setFrameSize:size];
+    update_view_width(size); /* the same window holds another number of the game's columns */
     [self.window invalidateCursorRectsForView:self];
     [self showFrame];
+}
+
+/* the picture's rectangle changed (its shape, or the frame's width): the cursor rects follow, and a captured
+ * pointer is held on the new rectangle */
+- (void)pictureMoved
+{
+    [self.window invalidateCursorRectsForView:self];
+    if (g_captured) {
+        int rel = g_cap_rel;
+        g_captured = 0;
+        CGAssociateMouseAndMouseCursorPosition(true);
+        [NSCursor unhide];
+        if (!rel) g_last_pos = clamp_to_picture(g_cap_pos);
+        update_capture();
+    }
 }
 
 - (void)viewDidChangeBackingProperties
@@ -1058,7 +1114,7 @@ static void about(void)
                                                 defer:NO];
     NSView *c = w.contentView;
     NSImageView *icon = [NSImageView imageViewWithImage:NSApp.applicationIconImage];
-    NSTextView *link = [[NSTextView alloc] initWithFrame:NSMakeRect(78, 274, 360, 18)];
+    NSTextView *link = [[NSTextView alloc] initWithFrame:NSMakeRect(86, 274, 352, 18)];
     NSScrollView *sv = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 56, 420, 176)];
     NSTextView *lic;
     NSButton *ok = [NSButton buttonWithTitle:@"OK" target:NSApp action:@selector(stopModal)];
@@ -1068,11 +1124,11 @@ static void about(void)
     };
 
     w.title = @"About " APP_CAPTION @" v" @WRM_VERSION;
-    icon.frame = NSMakeRect(20, 276, 48, 48);
+    icon.frame = NSMakeRect(20, 274, 56, 56); /* as tall as the three lines of text beside it */
     icon.imageScaling = NSImageScaleProportionallyUpOrDown;
     [c addSubview:icon];
-    [c addSubview:label(@"64bit version by Onur BUYUKCAGLAR", NSMakeRect(80, 312, 360, 18))];
-    [c addSubview:label(@"with Anthropic Claude AI assistance", NSMakeRect(80, 294, 360, 18))];
+    [c addSubview:label(@"64bit version by Onur BUYUKCAGLAR", NSMakeRect(88, 312, 352, 18))];
+    [c addSubview:label(@"with Anthropic Claude AI assistance", NSMakeRect(88, 294, 352, 18))];
     /* the link: a text view opens it in the browser and shows the pointing hand over it */
     link.editable = NO;
     link.selectable = YES;
@@ -1147,22 +1203,26 @@ static void about(void)
     (void)sender;
     g_aspect43 = !g_aspect43;
     ini_set("video", "aspect43", g_aspect43 ? "1" : "0");
-    [g_window invalidateCursorRectsForView:g_view];
+    update_view_width(g_view.bounds.size); /* the same window holds another number of the game's columns */
     [g_view showFrame];
-    if (g_captured) { /* the picture's rectangle changed: hold the pointer on the new one */
-        int rel = g_cap_rel;
-        g_captured = 0;
-        CGAssociateMouseAndMouseCursorPosition(true);
-        [NSCursor unhide];
-        if (!rel) g_last_pos = clamp_to_picture(g_cap_pos);
-        update_capture();
-    }
+    [g_view pictureMoved];
+}
+
+- (void)toggleWide:(id)sender
+{
+    (void)sender;
+    g_wide = !g_wide;
+    ini_set("video", "widescreen", g_wide ? "1" : "0");
+    update_view_width(g_view.bounds.size);
+    [g_view showFrame];
+    [g_view pictureMoved];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
     if (item.action == @selector(toggleAspect:)) item.state = g_aspect43 ? NSControlStateValueOn : NSControlStateValueOff;
     if (item.action == @selector(toggleFull:)) item.state = g_full ? NSControlStateValueOn : NSControlStateValueOff;
+    if (item.action == @selector(toggleWide:)) item.state = g_wide ? NSControlStateValueOn : NSControlStateValueOff;
     if (item.action == @selector(toggleCrt:)) item.state = g_crt_on ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
 }
@@ -1319,6 +1379,7 @@ static void build_menus(AppDelegate *d)
     [view addItem:item(@"Full Screen", @selector(toggleFull:), @"f", cmd | NSEventModifierFlagControl, d)];
     [view addItem:item(@"CRT Scanlines", @selector(toggleCrt:), @"s", cmd | NSEventModifierFlagShift, d)];
     [view addItem:item(@"4:3 Aspect Correction", @selector(toggleAspect:), @"a", cmd | NSEventModifierFlagShift, d)];
+    [view addItem:item(@"Widescreen", @selector(toggleWide:), @"w", cmd | NSEventModifierFlagShift, d)];
     m = [[NSMenuItem alloc] init];
     m.submenu = view;
     [bar addItem:m];
@@ -1467,7 +1528,8 @@ const uint8_t *host_game_pack(size_t *size)
 
 /* ==== start ============================================================================================== */
 static NSString *g_arg_game_dir, *g_arg_user_dir;
-static int g_arg_crt = -1, g_arg_aspect = -1; /* --crt, --aspect: for this run, over Worms64.ini (-1: not given) */
+static int g_arg_crt = -1, g_arg_aspect = -1, g_arg_wide = -1; /* --crt, --aspect, --widescreen: for this run,
+                                                                  over Worms64.ini (-1: not given) */
 
 /* the game could not start (no game folder): exit code 1, as on Windows (the launchers tell the player why) */
 static void quit_no_game(void)
@@ -1494,7 +1556,7 @@ static void start_game_thread(void)
     NSRect vis = NSScreen.mainScreen.visibleFrame;
     char v[16];
     size_t pack_size;
-    int scale;
+    int scale, bw, cw;
     (void)n;
     snprintf(g_ini, sizeof g_ini, "%s", settings_file().fileSystemRepresentation);
     [NSApp activateIgnoringOtherApps:YES];
@@ -1510,6 +1572,8 @@ static void start_game_thread(void)
     g_aspect43 = !ini_get("video", "aspect43", v, sizeof v) || atoi(v) != 0;
     if (g_arg_crt >= 0) g_crt_on = g_arg_crt; /* the View menu still switches and saves */
     if (g_arg_aspect >= 0) g_aspect43 = g_arg_aspect;
+    g_wide = !ini_get("video", "widescreen", v, sizeof v) || atoi(v) != 0;
+    if (g_arg_wide >= 0) g_wide = g_arg_wide;
     [NSFileManager.defaultManager createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:nil];
     snprintf(g_game_dir, sizeof g_game_dir, "%s", game != nil ? game.fileSystemRepresentation : "");
     snprintf(g_user_dir, sizeof g_user_dir, "%s", user.fileSystemRepresentation);
@@ -1526,10 +1590,13 @@ static void start_game_thread(void)
         host_log(line);
     }
 
-    /* the largest whole multiple of 320x240 that fits 85% of the screen (in points) */
+    /* the largest whole multiple of 320x240 (widescreen: of a 16:9 picture as tall) that fits 85% of the
+     * screen (in points) */
+    bw = g_wide ? 427 : 320;
     for (scale = 6; scale > 1; scale--)
-        if (320 * scale <= vis.size.width * 85 / 100 && 240 * scale <= vis.size.height * 85 / 100) break;
-    g_window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320 * scale, 240 * scale)
+        if (bw * scale <= vis.size.width * 85 / 100 && 240 * scale <= vis.size.height * 85 / 100) break;
+    cw = g_wide ? 240 * scale * 16 / 9 : 320 * scale;
+    g_window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, cw, 240 * scale)
                                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                              backing:NSBackingStoreBuffered
@@ -1540,7 +1607,8 @@ static void start_game_thread(void)
     g_window.acceptsMouseMovedEvents = YES; /* the moves go to the view (first responder), once each */
     g_window.delegate = self;
     g_window.backgroundColor = NSColor.blackColor;
-    g_view = [[SynView alloc] initWithFrame:NSMakeRect(0, 0, 320 * scale, 240 * scale)];
+    g_view = [[SynView alloc] initWithFrame:NSMakeRect(0, 0, cw, 240 * scale)];
+    update_view_width(g_view.bounds.size);
     g_window.contentView = g_view;
     [g_window makeFirstResponder:g_view];
     [g_window center];
@@ -1599,6 +1667,9 @@ int main(int argc, char **argv)
                 i++;
             } else if (!strcmp(a, "--aspect")) { /* 4:3 | square */
                 g_arg_aspect = strcasecmp(v, "square") != 0;
+                i++;
+            } else if (!strcmp(a, "--widescreen")) { /* on | off */
+                g_arg_wide = !strcasecmp(v, "on") || !strcmp(v, "1");
                 i++;
             }
             /* anything else (the -psn_ argument old Finders add, Xcode's -NSDocumentRevisionsDebugMode) is not ours */

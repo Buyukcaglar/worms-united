@@ -62,6 +62,7 @@ and menus follow the Windows light or dark setting.
 | Ctrl+Cmd+F | full screen on and off |
 | Cmd+Shift+S | CRT scanline filter on and off (remembered) |
 | Cmd+Shift+A | 4:3 aspect correction on and off (on at first, remembered) |
+| Cmd+Shift+W | widescreen on and off (on at first, remembered), as Alt+W on Windows |
 | Ctrl+F10 | let the mouse go / take it again (Fn+Ctrl+F10 where F10 is a media key) |
 | Cmd+Q | quit |
 
