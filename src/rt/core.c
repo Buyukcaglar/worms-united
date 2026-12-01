@@ -18,6 +18,7 @@ int rt_verbose = 0;
 int rt_exit_code;
 int rt_in_irq;
 char rt_game_dir[1024];
+char rt_cd_dir[1024];
 char rt_user_dir[1024];
 
 const uint8_t rt_parity[256] = {

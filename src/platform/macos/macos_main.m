@@ -1392,7 +1392,7 @@ static NSString *pick_folder(void)
     p.canChooseDirectories = YES;
     p.canChooseFiles = NO;
     p.allowsMultipleSelection = NO;
-    p.message = @"Choose the Worms United folder (the one with WORMS.GOG and BIN)";
+    p.message = @"Choose the Worms United folder (GOG: the one with WORMS.GOG and BIN; Steam: steamapps/common/Worms)";
     p.prompt = @"Choose";
     if ([p runModal] == NSModalResponseOK) r = p.URL.path;
     return r;
@@ -1428,7 +1428,7 @@ static NSString *find_game(void)
         a = [[NSAlert alloc] init];
         a.messageText = APP_CAPTION;
         a.informativeText = @"That folder does not hold the original Worms United (BIN/WRMS.EXE and the CD image WORMS.GOG were not both found in it). "
-                            @"Choose the folder the game was installed to.";
+                            @"Choose the folder the game was installed to: for the GOG.com release the one with WORMS.GOG, for the Steam release (Worms) steamapps/common/Worms.";
         a.alertStyle = NSAlertStyleWarning;
         [a addButtonWithTitle:@"OK"];
         [a addButtonWithTitle:@"Cancel"];
@@ -1501,7 +1501,7 @@ static void start_game_thread(void)
     if (game != nil || host_game_pack(&pack_size) == NULL) { /* else: the built-in files */
         if (game == nil && (game = find_game()) == nil) quit_no_game();
         if (!has_game(game)) {
-            alert(@"BIN/WRMS.EXE and the CD image WORMS.GOG were not both found in the game folder.", NSAlertStyleCritical);
+            alert(@"The game folder holds neither the GOG.com release (BIN/WRMS.EXE and the CD image WORMS.GOG) nor the Steam release (worms.bin and DriveC/WORMS).", NSAlertStyleCritical);
             quit_no_game();
         }
     }

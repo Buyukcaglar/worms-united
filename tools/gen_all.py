@@ -3,7 +3,8 @@
     python tools/gen_all.py [--game-dir DIR] [module ...]
 
 DIR is the installed game (default: _references/DOS): the folder with BIN/WRMS.EXE and the CD image
-WORMS.GOG.  The video player PLAY.EXE is on the CD only; it is read out of the image (tools/iso.py) into
+WORMS.GOG (the GOG.com release), or the Steam release's folder steamapps/common/Worms (worms.bin, and the game in
+DriveC/WORMS) or its DriveC/WORMS.  The video player PLAY.EXE is on the CD only; it is read out of the image (tools/iso.py) into
 build/cd/FMV first.
 """
 import os
@@ -35,12 +36,26 @@ def find(folder, name):
     return path
 
 
-def from_cd(game, name):
+def dirs(game):
+    """(the game as installed, the folder of the CD image) for the folder `game` (as src/game/game.c finds them)"""
+    has_image = lambda d: any(find(d, i) for i in CD_IMAGES)
+    if find(game, "BIN/WRMS.EXE") and has_image(game):
+        return game, game
+    steam = find(game, "DriveC/WORMS")
+    if steam and find(steam, "BIN/WRMS.EXE") and has_image(game):
+        return steam, game
+    top = os.path.dirname(os.path.dirname(os.path.abspath(game)))
+    if os.path.basename(os.path.dirname(os.path.abspath(game))).upper() == "DRIVEC" and has_image(top):
+        return game, top
+    return game, game
+
+
+def from_cd(cd, name):
     out = os.path.join(ROOT, "build", "cd", *name.split("/"))
     if os.path.exists(out):
         return out
     for image in CD_IMAGES:
-        path = find(game, image)
+        path = find(cd, image)
         if path:
             iso = Iso(path)
             for p, r in iso.walk():
@@ -60,10 +75,11 @@ if __name__ == "__main__":
         game = args[i + 1]
         del args[i:i + 2]
     only = set(args)
+    installed, cd = dirs(game)
     for exe, prefix, *extra in MODULES:
         if only and prefix not in only:
             continue
-        path = find(game, exe) or from_cd(game, exe)
+        path = find(installed, exe) or from_cd(cd, exe)
         if path is None:
             sys.exit(f"{exe} was not found in {game} (nor on its CD image)")
         # not isolated (-I): Capstone is often installed with "pip install --user", which -I would not see

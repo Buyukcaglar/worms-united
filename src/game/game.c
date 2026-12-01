@@ -39,7 +39,8 @@ const RtModuleDef *game_find_module(const char *dos_path)
     return NULL;
 }
 
-/* the CD image of the game folder `dir`: WORMS.GOG in the GOG.com release, or a .ISO/.BIN of another copy */
+/* the CD image in folder `dir`: WORMS.GOG in the GOG.com release, worms.bin in the Steam release, or a .ISO/.BIN
+ * of another copy */
 static int find_cd_image(const char *dir, char *out, size_t n)
 {
     static const char *const names[] = {"WORMS.GOG", "WORMS.ISO", "WORMS.BIN", "WORMS.IMG"};
@@ -59,29 +60,85 @@ static int find_cd_image(const char *dir, char *out, size_t n)
     return 0;
 }
 
+/* `dir` holds BIN\WRMS.EXE (the game as installed: C:) */
+static int has_wrms(const char *dir)
+{
+    char bin[1100], path[1200], real[64];
+    VFile *f;
+    if (!vfs_find_name(dir, "BIN", real, sizeof real)) return 0;
+    snprintf(bin, sizeof bin, "%s/%s", dir, real);
+    if (!vfs_find_name(bin, "WRMS.EXE", real, sizeof real)) return 0;
+    snprintf(path, sizeof path, "%s/%s", bin, real);
+    f = vfs_open(path, "rb");
+    if (f == NULL) return 0;
+    vfs_close(f);
+    return 1;
+}
+
+/* `path` without its last folder ("a/b/c" -> "a/b"); 0 when it has none */
+static int parent_dir(char *path, char *last, size_t nl)
+{
+    size_t l = strlen(path);
+    char *s;
+    while (l > 1 && (path[l - 1] == '/' || path[l - 1] == '\\')) path[--l] = '\0';
+    s = strrchr(path, '/');
+    {
+        char *b = strrchr(path, '\\');
+        if (b != NULL && (s == NULL || b > s)) s = b;
+    }
+    if (s == NULL || s == path || s[-1] == ':') return 0;
+    if (last != NULL) snprintf(last, nl, "%s", s + 1);
+    *s = '\0';
+    return 1;
+}
+
+int game_find_dirs(const char *dir, char *game, size_t ng, char *cd, size_t nc)
+{
+    char img[1200], sub[1100], real[64], real2[64], up[1100], name[260];
+    /* the GOG.com release (and any copy kept the same way): BIN, DATA and the CD image in one folder */
+    if (has_wrms(dir) && find_cd_image(dir, img, sizeof img)) {
+        snprintf(game, ng, "%s", dir);
+        snprintf(cd, nc, "%s", dir);
+        return 1;
+    }
+    /* the Steam release, its folder (steamapps\common\Worms): the CD image worms.bin and the music 02.ogg..18.ogg
+     * there, the game as installed in DriveC\WORMS */
+    if (vfs_find_name(dir, "DRIVEC", real, sizeof real)) {
+        snprintf(sub, sizeof sub, "%s/%s", dir, real);
+        if (vfs_find_name(sub, "WORMS", real2, sizeof real2)) {
+            snprintf(sub, sizeof sub, "%s/%s/%s", dir, real, real2);
+            if (has_wrms(sub) && find_cd_image(dir, img, sizeof img)) {
+                snprintf(game, ng, "%s", sub);
+                snprintf(cd, nc, "%s", dir);
+                return 1;
+            }
+        }
+    }
+    /* ... or its DriveC\WORMS folder (the one with BIN, as a launcher checks for), the image two folders up */
+    snprintf(up, sizeof up, "%s", dir);
+    if (has_wrms(dir) && parent_dir(up, NULL, 0) && parent_dir(up, name, sizeof name)) {
+        char *c;
+        for (c = name; *c; c++) *c = (char)toupper((unsigned char)*c);
+        if (strcmp(name, "DRIVEC") == 0 && find_cd_image(up, img, sizeof img)) {
+            snprintf(game, ng, "%s", dir);
+            snprintf(cd, nc, "%s", up);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 const char *game_check_dir(const char *dir)
 {
     static char msg[512];
-    char path[1100], real[64];
-    VFile *f = NULL;
-    if (vfs_find_name(dir, "BIN", real, sizeof real)) {
-        char bin[1100];
-        snprintf(bin, sizeof bin, "%s/%s", dir, real);
-        if (vfs_find_name(bin, "WRMS.EXE", real, sizeof real)) {
-            snprintf(path, sizeof path, "%s/%s", bin, real);
-            f = vfs_open(path, "rb");
-        }
-    }
-    if (f == NULL) {
+    char game[1100], cd[1100];
+    if (game_find_dirs(dir, game, sizeof game, cd, sizeof cd)) return NULL;
+    if (!has_wrms(dir) && !vfs_find_name(dir, "DRIVEC", game, sizeof game))
         snprintf(msg, sizeof msg, "BIN\\WRMS.EXE was not found in %s.", dir);
-        return msg;
-    }
-    vfs_close(f);
-    if (!find_cd_image(dir, path, sizeof path)) {
-        snprintf(msg, sizeof msg, "The CD image WORMS.GOG was not found in %s.", dir);
-        return msg;
-    }
-    return NULL;
+    else
+        snprintf(msg, sizeof msg, "The CD image (WORMS.GOG, or worms.bin of the Steam release) was not found in %s.",
+                 dir);
+    return msg;
 }
 
 /* run one DOS command line ("D:\FMV\PLAY.EXE /modex D:\FMV\LOGO1.AVI") from C:\ */
@@ -133,12 +190,16 @@ int game_main(const GameOptions *opt)
             return 1;
         }
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", VFS_PACK_ROOT);
+        snprintf(rt_cd_dir, sizeof rt_cd_dir, "%s", VFS_PACK_ROOT);
         rt_log("game files: built in (%u KB)", (unsigned)(size / 1024));
+    } else if (game_find_dirs(opt->game_dir, rt_game_dir, sizeof rt_game_dir, rt_cd_dir, sizeof rt_cd_dir)) {
+        if (strcmp(rt_game_dir, rt_cd_dir) != 0) rt_log("game files: %s, CD image and music: %s", rt_game_dir, rt_cd_dir);
     } else {
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", opt->game_dir);
+        snprintf(rt_cd_dir, sizeof rt_cd_dir, "%s", opt->game_dir);
     }
-    if (!find_cd_image(rt_game_dir, cd, sizeof cd) || !vfs_mount_cd(cd)) {
-        rt_log("the CD image (WORMS.GOG) is missing or cannot be read");
+    if (!find_cd_image(rt_cd_dir, cd, sizeof cd) || !vfs_mount_cd(cd)) {
+        rt_log("the CD image (WORMS.GOG or worms.bin) is missing or cannot be read");
         return 1;
     }
     snprintf(rt_user_dir, sizeof rt_user_dir, "%s", opt->user_dir);

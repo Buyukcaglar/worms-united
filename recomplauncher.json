@@ -6,7 +6,7 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your installed folder of the DOS game Worms United: the folder that holds the CD image WORMS.GOG and the BIN and DATA folders (the GOG.com release).",
+      "label": "Your installed folder of the DOS game Worms United. GOG.com release: the folder that holds the CD image WORMS.GOG and the BIN and DATA folders. Steam release (Worms): its DriveC\\WORMS folder (steamapps\\common\\Worms\\DriveC\\WORMS).",
       "formats": [
         {
           "type": "folder"

@@ -32,10 +32,19 @@ try {
     Write-Output '[1/4] Checking your copy of the game'
     if (-not (Test-Path -LiteralPath $Game -PathType Container)) { Stop-Setup "the game folder was not found: $Game" }
     $Game = (Resolve-Path -LiteralPath $Game).ProviderPath
-    foreach ($p in $Proof) {
-        $found = $false
-        foreach ($alt in $p.Split('|')) { if (Test-Path -LiteralPath (Join-Path $Game $alt) -PathType Leaf) { $found = $true } }
-        if (-not $found) { Stop-Setup "the game folder does not hold $($p.Replace('|', ' or ')): $Game" }
+    # the Steam release (Worms): its folder steamapps\common\Worms holds worms.bin and the game in DriveC\WORMS;
+    # that folder or its DriveC\WORMS may be given (the program finds the rest itself)
+    $steam = ((Test-Path -LiteralPath (Join-Path $Game 'worms.bin') -PathType Leaf) -and
+              (Test-Path -LiteralPath (Join-Path $Game 'DriveC\WORMS\BIN\WRMS.EXE') -PathType Leaf)) -or
+             ((Test-Path -LiteralPath (Join-Path $Game 'BIN\WRMS.EXE') -PathType Leaf) -and
+              ((Split-Path -Leaf (Split-Path -Parent $Game)) -eq 'DriveC') -and
+              (Test-Path -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $Game)) 'worms.bin') -PathType Leaf))
+    if (-not $steam) {
+        foreach ($p in $Proof) {
+            $found = $false
+            foreach ($alt in $p.Split('|')) { if (Test-Path -LiteralPath (Join-Path $Game $alt) -PathType Leaf) { $found = $true } }
+            if (-not $found) { Stop-Setup "the game folder does not hold $($p.Replace('|', ' or ')): $Game" }
+        }
     }
 
     Write-Output '[2/4] Finding the newest release'

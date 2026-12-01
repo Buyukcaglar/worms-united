@@ -3,13 +3,12 @@
   "repo": "Buyukcaglar/worms-united",
   "accent": "#c8281e",
   "note": {
-    "default": "Nothing is compiled: the setup downloads this project's newest Windows release from GitHub (about 3 MB) and points it at your copy. It takes under a minute and needs the installed folder of the DOS game Worms United (the one that holds WORMS.GOG and the BIN folder; the GOG.com release). Windows only."
+    "default": "Nothing is compiled: the setup downloads this project's newest Windows release from GitHub (about 3 MB) and points it at your copy. It takes under a minute and needs the installed folder of the DOS game Worms United: for the GOG.com release the one that holds WORMS.GOG and the BIN folder, for the Steam release (Worms) its DriveC\\WORMS folder (steamapps\\common\\Worms\\DriveC\\WORMS). Windows only."
   },
   "game": {
     "name": "Worms United (DOS)",
     "files": [
-      "BIN/WRMS.EXE",
-      "WORMS.GOG"
+      "BIN/WRMS.EXE"
     ]
   },
   "setup": {

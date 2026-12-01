@@ -60,6 +60,9 @@ extern int rt_exit_code;
 
 /* host directory of the original game files (contains BIN/WRMS.EXE, DATA/ and the CD image WORMS.GOG) */
 extern char rt_game_dir[1024];
+/* host directory of the CD image and the music: rt_game_dir, except in the Steam release (where the game is in
+ * DriveC\WORMS below it) */
+extern char rt_cd_dir[1024];
 /* writable directory: the overlay for files the game writes, and the C: drive */
 extern char rt_user_dir[1024];
 

@@ -1142,19 +1142,16 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 }
 
 /* ==== finding the game =================================================================================== */
+static void to_utf8(const wchar_t *w, char *out, int n);
+
 static int has_game(const wchar_t *dir)
 {
-    /* the installed game (BIN\WRMS.EXE) with its CD image */
-    static const wchar_t *const images[] = {L"WORMS.GOG", L"WORMS.ISO", L"WORMS.BIN", L"WORMS.IMG"};
-    wchar_t p[MAX_PATH * 2];
-    size_t i;
-    _snwprintf(p, sizeof p / sizeof p[0], L"%s\\BIN\\WRMS.EXE", dir);
-    if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) return 0;
-    for (i = 0; i < sizeof images / sizeof images[0]; i++) {
-        _snwprintf(p, sizeof p / sizeof p[0], L"%s\\%s", dir, images[i]);
-        if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) return 1;
-    }
-    return 0;
+    /* the installed game (BIN\WRMS.EXE) with its CD image: the GOG.com release's folder, or the Steam release's
+     * (steamapps\common\Worms, or its DriveC\WORMS) */
+    char u[MAX_PATH * 6];
+    if (dir[0] == 0) return 0;
+    to_utf8(dir, u, (int)sizeof u);
+    return game_check_dir(u) == NULL;
 }
 
 /* ---- where the program writes: next to the program when it may write there (a portable copy on a USB stick or
@@ -1223,7 +1220,8 @@ static int pick_folder(wchar_t *out, size_t n)
         DWORD opts = 0;
         IFileOpenDialog_GetOptions(d, &opts);
         IFileOpenDialog_SetOptions(d, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-        IFileOpenDialog_SetTitle(d, L"Choose the Worms United folder (the one with WORMS.GOG and BIN)");
+        IFileOpenDialog_SetTitle(d, L"Choose the Worms United folder (GOG: the one with WORMS.GOG and BIN; "
+                                    L"Steam: steamapps\\common\\Worms)");
     }
     if (SUCCEEDED(IFileOpenDialog_Show(d, NULL)) && SUCCEEDED(IFileOpenDialog_GetResult(d, &it)) &&
         SUCCEEDED(IShellItem_GetDisplayName(it, SIGDN_FILESYSPATH, &p))) {
@@ -1286,7 +1284,8 @@ static int find_game(wchar_t *out, size_t n, const wchar_t *ini)
         if (MessageBoxW(NULL,
                         L"That folder does not hold the original Worms United (BIN\\WRMS.EXE and the CD image WORMS.GOG "
                         L"were not both found in it). "
-                        L"Choose the folder the game was installed to.",
+                        L"Choose the folder the game was installed to: for the GOG.com release the one with "
+                        L"WORMS.GOG, for the Steam release (Worms) steamapps\\common\\Worms.",
                         APP_CAPTIONW, MB_OKCANCEL | MB_ICONWARNING) != IDOK)
             return 0;
     }
@@ -1375,7 +1374,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         if (game_dir[0] != 0 || host_game_pack(&pack_size) == NULL) { /* else: the built-in files */
             if (game_dir[0] == 0 && !find_game(game_dir, sizeof game_dir / sizeof game_dir[0], g_ini)) return 1;
             if (!has_game(game_dir)) {
-                MessageBoxW(NULL, L"BIN\\WRMS.EXE and the CD image WORMS.GOG were not both found in the game folder.", APP_CAPTIONW, MB_OK | MB_ICONERROR);
+                MessageBoxW(NULL, L"The game folder holds neither the GOG.com release (BIN\\WRMS.EXE and the CD image "
+                                  L"WORMS.GOG) nor the Steam release (worms.bin and DriveC\\WORMS).",
+                            APP_CAPTIONW, MB_OK | MB_ICONERROR);
                 return 1;
             }
         }

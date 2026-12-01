@@ -8,14 +8,17 @@ the CD-ROM drive. No emulator runs underneath; it is the original game logic as 
 ![The main menu](screenshots/menu.png)
 ![A match](screenshots/match.png)
 
-**This repository contains no part of the game.** You need your own copy of Worms United (the GOG.com release
-is the one this was made with). The program reads the game's files from the folder it is installed to.
+**This repository contains no part of the game.** You need your own copy of Worms United: the GOG.com release
+(the one this was made with) or the Steam release, sold there as *Worms*. The program reads the game's files from
+the folder it is installed to.
 
 ## Playing on Windows
 
 1. Download `Worms64-Windows.zip` from the [latest release](../../releases/latest) and unpack it anywhere.
-2. Start `Worms64.exe`. The first time it asks for the folder Worms United is installed to: the one that holds
-   `WORMS.GOG` (the CD image) and the `BIN` and `DATA` folders. It is remembered afterwards. (No question is asked when the game's
+2. Start `Worms64.exe`. The first time it asks for the folder Worms United is installed to. GOG.com release: the
+   one that holds `WORMS.GOG` (the CD image) and the `BIN` and `DATA` folders. Steam release: `Worms` in Steam's
+   `steamapps\common` (Steam: right-click *Worms* → Manage → Browse local files), the one with `worms.bin` and
+   `DriveC`; its `DriveC\WORMS` works too. It is remembered afterwards. (No question is asked when the game's
    files are in a folder named `GAMEDATA` next to `Worms64.exe`, or when `Worms64.exe` is in the game's folder.)
 
 The original files are never changed. What the game writes (settings, teams, scores) goes to a `Save` folder
@@ -71,7 +74,8 @@ the landscape generator, teams, options and the league.
 ## Playing through a launcher
 
 Two launchers can install and start the program for you. Neither contains or downloads the game: both ask for
-the folder of your own Worms United installation (the one with `WORMS.GOG` and `BIN`).
+the folder of your own Worms United installation (GOG.com: the one with `WORMS.GOG` and `BIN`; Steam: the game's
+`DriveC\WORMS` folder, in `steamapps\common\Worms`).
 
 - **[RecompLauncher](https://recomplauncher.com)**: install *Worms United 64bit* there, pick your game folder
   once and press Play. It starts `Worms64.exe --game-dir <folder>`; its page for the game has the full screen,
@@ -93,6 +97,7 @@ python tools\gen_all.py --game-dir "C:\GOG Games\Worms United"
 .\build.cmd
 ```
 
+(For the Steam release: `--game-dir "<Steam>\steamapps\common\Worms"`.)
 `gen_all.py` reads `BIN\WRMS.EXE` from the game folder and the video player `FMV\PLAY.EXE` out of the CD image,
 and writes their translation to `gen\` (about 20 MB of C). `build.cmd` then builds `build\Worms64.exe` and
 `build\worms_headless.exe`, a windowless runner for tests (`--help` lists its options).

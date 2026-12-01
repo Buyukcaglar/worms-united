@@ -4,7 +4,8 @@
  *
  * The disc is the game's CD: track 1 is the data track (the image the file system reads, vfs.h), tracks 2
  * and up are the music.  The GOG.com release keeps the music as Ogg Vorbis files next to the image
- * (WORMS1.OGG is track 2, and so on; WORMS.DAT is the cue sheet that says so).  A track is decoded while it
+ * (WORMS1.OGG is track 2, and so on; WORMS.DAT is the cue sheet that says so); the Steam release names them by
+ * their track (02.ogg is track 2), beside worms.bin and worms.cue.  A track is decoded while it
  * plays and mixed into the sound output by audio.c (cd_mix). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,9 +85,13 @@ static void cd_toc(void)
         stb_vorbis *v;
         int err = 0;
         uint32_t samples;
+        /* GOG.com: WORMS1.OGG is track 2; Steam: 02.ogg is track 2 */
         snprintf(name, sizeof name, "WORMS%d.OGG", t - 1);
-        if (!vfs_find_name(rt_game_dir, name, real, sizeof real)) break;
-        snprintf(g_trk[t].file, sizeof g_trk[t].file, "%s/%s", rt_game_dir, real);
+        if (!vfs_find_name(rt_cd_dir, name, real, sizeof real)) {
+            snprintf(name, sizeof name, "%02d.OGG", t);
+            if (!vfs_find_name(rt_cd_dir, name, real, sizeof real)) break;
+        }
+        snprintf(g_trk[t].file, sizeof g_trk[t].file, "%s/%s", rt_cd_dir, real);
         data = load_file(g_trk[t].file, &n);
         if (data == NULL) break;
         v = stb_vorbis_open_memory(data, (int)n, &err, NULL);
