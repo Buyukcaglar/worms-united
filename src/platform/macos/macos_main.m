@@ -50,7 +50,7 @@
 #endif
 
 #ifndef WRM_VERSION
-#define WRM_VERSION "1.1.0"
+#define WRM_VERSION "1.2.0"
 #endif
 #define APP_CAPTION @"Worms United 64bit"
 #define APP_NAME @"Worms64"
@@ -191,6 +191,25 @@ static atomic_int g_present_pending;
 @end
 static SynView *g_view;
 
+static void frame_ready(void);
+
+/* a dense frame of HD zoom (not asked for on the Mac yet, rt_set_hd_zoom): shown as its game pixels */
+void host_present_rgb(const uint32_t *pixels, int w, int h, int scale)
+{
+    int x, y;
+    if (scale < 1) return;
+    w /= scale;
+    h /= scale;
+    if (w <= 0 || h <= 0 || w > FRAME_MAX_W || h > FRAME_MAX_H) return;
+    os_unfair_lock_lock(&g_frame_lock);
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) g_frame[y * w + x] = pixels[(size_t)y * scale * w * scale + (size_t)x * scale];
+    g_fw = w;
+    g_fh = h;
+    os_unfair_lock_unlock(&g_frame_lock);
+    frame_ready();
+}
+
 void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
 {
     int i;
@@ -200,6 +219,11 @@ void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
     g_fw = w;
     g_fh = h;
     os_unfair_lock_unlock(&g_frame_lock);
+    frame_ready();
+}
+
+static void frame_ready(void)
+{
     /* one update waits on the main thread at most; it shows the newest frame */
     if (atomic_exchange(&g_present_pending, 1) == 0)
         on_main(^{

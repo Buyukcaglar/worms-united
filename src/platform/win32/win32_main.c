@@ -5,12 +5,13 @@
  * The window follows the system's colour preference (dark or light title bar and menus, changing at once when
  * the preference changes); its system menu has "Full screen" (also Alt+Enter), "CRT scanlines" (also Alt+S;
  * off at first), "4:3 aspect correction" (also Alt+A; on at first), "Widescreen" (also Alt+W; on at first: the
- * match's view is as wide as the window's shape; these three remembered in Worms64.ini) and the About box,
+ * match's view is as wide as the window's shape), "HD zoom" (also Alt+H; on at first: the zoomed-out views drawn
+ * at the screen's resolution from the full-detail landscape; these four remembered in Worms64.ini) and the About box,
  * which has the same layout and behaviour as Civ64's (platform/win32/host_win32.c of that project).
  *
  *   Worms64.exe [--game-dir DIR] [--user-dir DIR] [--start "D:\FMV\PLAY.EXE /args"] [--log FILE]
  *                   [--verbose N] [--fullscreen] [--no-intro] [--crt on|off] [--aspect 4:3|square]
- *                   [--widescreen on|off]
+ *                   [--widescreen on|off] [--hd-zoom on|off]
  *
  * Worms reads the mouse as motion and draws its own pointer, so the window captures the mouse while it is
  * active: the system pointer is hidden and held on the picture.  Ctrl+F10 (or leaving the window with
@@ -41,17 +42,19 @@
 #include <wchar.h>
 
 #include "../../game/game.h"
+#include "../../game/hdzoom.h"
 #include "../../rt/host.h"
 #include "../../video/crt.h"
 
 #define APP_CAPTIONW L"Worms United 64bit"
-#define APP_VERSIONW L"1.1.0"
+#define APP_VERSIONW L"1.2.0"
 #define ABOUT_URL L"https://github.com/Buyukcaglar/worms-united"
 #define SC_APP_ABOUT 0x1080u
 #define SC_APP_FULLSCREEN 0x1090u
 #define SC_APP_CRT 0x10A0u
 #define SC_APP_ASPECT 0x10B0u
 #define SC_APP_WIDE 0x10C0u
+#define SC_APP_HDZOOM 0x10D0u
 #define WM_APP_GAME_DONE (WM_APP + 1)
 #define WM_APP_FATAL (WM_APP + 2)
 
@@ -72,11 +75,12 @@ static int g_acc_x, g_acc_y;       /* motion not yet passed on (fractions of a g
 static wchar_t g_ini[MAX_PATH * 2]; /* Worms64.ini: next to the program, else in %LOCALAPPDATA%/Worms64 */
 
 /* ==== the picture ======================================================================================= */
-#define FRAME_MAX_W 640
-#define FRAME_MAX_H 480
+#define FRAME_MAX_W (RT_VIEW_MAX * HDZOOM_MAX) /* a dense frame of HD zoom; the game's own are 640 x 480 at most */
+#define FRAME_MAX_H (200 * HDZOOM_MAX)
 static SRWLOCK g_frame_lock = SRWLOCK_INIT;
 static uint32_t g_frame[FRAME_MAX_W * FRAME_MAX_H];
-static int g_fw, g_fh;
+static int g_fw, g_fh; /* the frame's pixels */
+static int g_fk = 1;   /* and the size of a game pixel in them (HD zoom's K; 1 for the game's own frames) */
 
 void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
 {
@@ -86,6 +90,19 @@ void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
     for (i = 0; i < w * h; i++) g_frame[i] = palette[pixels[i]];
     g_fw = w;
     g_fh = h;
+    g_fk = 1;
+    ReleaseSRWLockExclusive(&g_frame_lock);
+    if (g_hwnd != NULL) InvalidateRect(g_hwnd, NULL, FALSE);
+}
+
+void host_present_rgb(const uint32_t *pixels, int w, int h, int scale)
+{
+    if (w <= 0 || h <= 0 || w > FRAME_MAX_W || h > FRAME_MAX_H || scale < 1) return;
+    AcquireSRWLockExclusive(&g_frame_lock);
+    memcpy(g_frame, pixels, (size_t)w * (size_t)h * sizeof *pixels);
+    g_fw = w;
+    g_fh = h;
+    g_fk = scale;
     ReleaseSRWLockExclusive(&g_frame_lock);
     if (g_hwnd != NULL) InvalidateRect(g_hwnd, NULL, FALSE);
 }
@@ -101,6 +118,10 @@ static int g_aspect43 = 1;
 static int g_wide = 1;
 static int g_view_w = 320; /* the width of the view asked for, in the game's pixels */
 
+/* HD zoom (on unless switched off in the system menu, remembered in Worms64.ini): the zoomed-out views of the
+ * playfield come as dense frames (src/game/hdzoom.c), K x K pixels per game pixel, K from the picture's height */
+static int g_hdzoom = 1;
+
 /* the client area's shape as a width of the view: 320 columns fill 4:3 (or 16:10 with square pixels) */
 static int view_width_for(int cw, int ch)
 {
@@ -111,6 +132,8 @@ static int view_width_for(int cw, int ch)
     return w < 320 ? 320 : w > RT_VIEW_MAX ? RT_VIEW_MAX : (int)w;
 }
 
+static RECT picture_rect(HWND h);
+
 static void update_view_width(HWND h)
 {
     RECT c;
@@ -118,6 +141,12 @@ static void update_view_width(HWND h)
     if (c.right <= 0 || c.bottom <= 0) return; /* minimized: as it was */
     g_view_w = view_width_for(c.right - c.left, c.bottom - c.top);
     rt_set_view_width(g_view_w);
+    {
+        /* HD zoom's K: enough pixels for the picture's height (the game's 200 lines), at least 2 */
+        RECT r = picture_rect(h);
+        int k = g_hdzoom ? (int)((r.bottom - r.top + 199) / 200) : 0;
+        rt_set_hd_zoom(k == 1 ? 2 : k);
+    }
 }
 
 /* the picture: the largest rectangle of the view's shape in the client area, centred, and in it the frame,
@@ -125,13 +154,13 @@ static void update_view_width(HWND h)
 static RECT picture_rect(HWND h)
 {
     RECT c, r;
-    int cw, ch, w, hh, ax, ay, vw = g_view_w, fw = g_fw > 0 ? g_fw : 320;
+    int cw, ch, w, hh, ax, ay, vw = g_view_w, fw = g_fw > 0 ? g_fw / g_fk : 320, fh = g_fh / g_fk;
     GetClientRect(h, &c);
     cw = c.right - c.left;
     ch = c.bottom - c.top;
     if (fw > vw) vw = fw; /* a frame of a wider view than is now asked for: until the next one */
     ax = vw;              /* the view's columns ... */
-    ay = g_aspect43 ? 240 : (g_fh > 0 ? g_fh : 200); /* ... over its height in square pixels */
+    ay = g_aspect43 ? 240 : (fh > 0 ? fh : 200); /* ... over its height in square pixels */
     if ((long long)cw * ay >= (long long)ch * ax) {
         hh = ch;
         w = (int)((long long)ch * ax / ay);
@@ -186,7 +215,15 @@ static int crt_paint(HDC dc, RECT r)
         g_crt_buf = b;
         g_crt_cap = need;
     }
-    if (!crt_prepare(g_crt, g_frame, g_fw, g_fh, dw, dh)) return 0;
+    if (g_fk > 1) {
+        /* a dense frame: the scanlines stay the game's lines, each from the first of its K rows */
+        static uint32_t lines[FRAME_MAX_W * 480];
+        int y, n = g_fh / g_fk;
+        for (y = 0; y < n; y++) memcpy(lines + (size_t)y * g_fw, g_frame + (size_t)y * g_fk * g_fw, (size_t)g_fw * 4);
+        if (!crt_prepare(g_crt, lines, g_fw, n, dw, dh)) return 0;
+    } else if (!crt_prepare(g_crt, g_frame, g_fw, g_fh, dw, dh)) {
+        return 0;
+    }
     ReleaseSRWLockShared(&g_frame_lock);
     /* the rows in chunks over the thread pool */
     if (g_crt_work == NULL) g_crt_work = CreateThreadpoolWork(crt_work, NULL, NULL);
@@ -210,6 +247,177 @@ static int crt_paint(HDC dc, RECT r)
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
     SetDIBitsToDevice(dc, r.left, r.top, (DWORD)dw, (DWORD)dh, 0, 0, 0, (UINT)dh, g_crt_buf, &bi, DIB_RGB_COLORS);
+    return 1;
+}
+
+/* ---- a dense frame (HD zoom) made smaller to the picture's size: each output pixel the average of the frame's
+ * pixels under it (by how much of each it covers), in row chunks over the thread pool; StretchDIBits' HALFTONE
+ * does the same far too slowly, and the game thread waits for the frame's lock meanwhile ---- */
+typedef struct {
+    uint16_t first, n;
+    uint16_t w[4]; /* of 256 (rounded; they add up to it) */
+} Taps;
+static Taps g_tx[FRAME_MAX_W], g_ty[FRAME_MAX_H];
+static uint32_t *g_sc_buf;
+static size_t g_sc_cap;
+static int g_sc_w, g_sc_h;
+static volatile LONG g_sc_next;
+static int g_sc_chunks;
+static PTP_WORK g_sc_work;
+
+/* the taps of `dn` outputs over `sn` inputs (dn <= sn < 4 * dn) */
+static void taps(Taps *t, int sn, int dn)
+{
+    int o;
+    for (o = 0; o < dn; o++) {
+        long long a = (long long)o * sn, b = a + sn; /* the output's span, in inputs * dn */
+        int i = (int)(a / dn), n = 0, sum = 0;
+        t[o].first = (uint16_t)i;
+        for (; (long long)i * dn < b && n < 4; i++, n++) {
+            long long lo = (long long)i * dn > a ? (long long)i * dn : a;
+            long long hi = (long long)(i + 1) * dn < b ? (long long)(i + 1) * dn : b;
+            t[o].w[n] = (uint16_t)((hi - lo) * 256 / sn);
+            sum += t[o].w[n];
+        }
+        t[o].n = (uint16_t)n;
+        if (n > 0) t[o].w[0] = (uint16_t)(t[o].w[0] + 256 - sum);
+    }
+}
+
+static uint32_t *g_sc_src, *g_sc_mid; /* the frame's copy; it made narrower */
+static int g_sc_sw, g_sc_sh;
+
+/* pass 1 (rows y0..y1 of the copy): across, to the picture's width; pass 2 (rows y0..y1 of the picture): down */
+static void scale_across(int y0, int y1)
+{
+    int x, y, i;
+    for (y = y0; y < y1; y++) {
+        const uint32_t *s = g_sc_src + (size_t)y * g_sc_sw;
+        uint32_t *o = g_sc_mid + (size_t)y * g_sc_w;
+        for (x = 0; x < g_sc_w; x++) {
+            const Taps *t = &g_tx[x];
+            const uint32_t *p = s + t->first;
+            uint32_t rb = 0, g = 0;
+            for (i = 0; i < t->n; i++) {
+                uint32_t w = t->w[i];
+                rb += (p[i] & 0xFF00FFu) * w;
+                g += (p[i] & 0x00FF00u) * w;
+            }
+            o[x] = ((rb >> 8) & 0xFF00FFu) | ((g >> 8) & 0x00FF00u);
+        }
+    }
+}
+
+static void scale_down(int y0, int y1)
+{
+    int x, y, j;
+    for (y = y0; y < y1; y++) {
+        const Taps *t = &g_ty[y];
+        uint32_t *o = g_sc_buf + (size_t)y * g_sc_w;
+        const uint32_t *m = g_sc_mid + (size_t)t->first * g_sc_w;
+        uint32_t w = t->w[0];
+        if (t->n == 1) {
+            memcpy(o, m, (size_t)g_sc_w * sizeof *o);
+            continue;
+        }
+        /* a whole row per tap (the compiler makes these loops wide) */
+        for (x = 0; x < g_sc_w; x++) {
+            uint32_t c = m[x];
+            o[x] = ((((c & 0xFF00FFu) * w) >> 8) & 0xFF00FFu) | ((((c & 0x00FF00u) * w) >> 8) & 0x00FF00u);
+        }
+        for (j = 1; j < t->n; j++) {
+            m += g_sc_w;
+            w = t->w[j];
+            for (x = 0; x < g_sc_w; x++) {
+                uint32_t c = m[x];
+                o[x] += ((((c & 0xFF00FFu) * w) >> 8) & 0xFF00FFu) | ((((c & 0x00FF00u) * w) >> 8) & 0x00FF00u);
+            }
+        }
+    }
+}
+
+static volatile LONG g_sc_pass;
+
+static void CALLBACK scale_work(PTP_CALLBACK_INSTANCE inst, PVOID ctx, PTP_WORK work)
+{
+    LONG i;
+    (void)inst;
+    (void)ctx;
+    (void)work;
+    int rows = g_sc_pass == 1 ? g_sc_sh : g_sc_h;
+    while ((i = InterlockedIncrement(&g_sc_next) - 1) < g_sc_chunks) {
+        int y0 = i * CRT_CHUNK_ROWS, y1 = y0 + CRT_CHUNK_ROWS < rows ? y0 + CRT_CHUNK_ROWS : rows;
+        if (g_sc_pass == 1)
+            scale_across(y0, y1);
+        else
+            scale_down(y0, y1);
+    }
+}
+
+/* called with g_frame_lock held shared, for a dense frame; on success it releases the lock, draws into `r` and
+ * returns 1; otherwise returns 0 with the lock still held (then the frame is stretched as any other) */
+static void scale_pass(int pass, int rows, int n)
+{
+    int i;
+    g_sc_pass = pass;
+    g_sc_chunks = (rows + CRT_CHUNK_ROWS - 1) / CRT_CHUNK_ROWS;
+    g_sc_next = 0;
+    if (g_sc_work != NULL)
+        for (i = 1; i < n; i++) SubmitThreadpoolWork(g_sc_work);
+    scale_work(NULL, NULL, NULL);
+    if (g_sc_work != NULL) WaitForThreadpoolWorkCallbacks(g_sc_work, FALSE);
+}
+
+static int dense_paint(HDC dc, RECT r)
+{
+    static int tw, th, tfw, tfh; /* the taps made last */
+    static size_t src_cap, mid_cap;
+    int dw = r.right - r.left, dh = r.bottom - r.top, n;
+    size_t need = (size_t)dw * (size_t)dh, nsrc = (size_t)g_fw * (size_t)g_fh, nmid = (size_t)dw * (size_t)g_fh;
+    BITMAPINFO bi;
+    SYSTEM_INFO si;
+    if (dw <= 0 || dh <= 0 || dw > g_fw || dh > g_fh || g_fw >= 4 * dw || g_fh >= 4 * dh) return 0;
+    if (need > g_sc_cap) {
+        uint32_t *b = (uint32_t *)realloc(g_sc_buf, need * sizeof *b);
+        if (b == NULL) return 0;
+        g_sc_buf = b;
+        g_sc_cap = need;
+    }
+    if (nsrc > src_cap) {
+        uint32_t *b = (uint32_t *)realloc(g_sc_src, nsrc * sizeof *b);
+        if (b == NULL) return 0;
+        g_sc_src = b;
+        src_cap = nsrc;
+    }
+    if (nmid > mid_cap) {
+        uint32_t *b = (uint32_t *)realloc(g_sc_mid, nmid * sizeof *b);
+        if (b == NULL) return 0;
+        g_sc_mid = b;
+        mid_cap = nmid;
+    }
+    /* the frame copied, and let go at once: the game thread does not wait for the scaling */
+    memcpy(g_sc_src, g_frame, nsrc * sizeof *g_sc_src);
+    g_sc_sw = g_fw;
+    g_sc_sh = g_fh;
+    ReleaseSRWLockShared(&g_frame_lock);
+    if (tw != dw || tfw != g_sc_sw) taps(g_tx, g_sc_sw, dw), tw = dw, tfw = g_sc_sw;
+    if (th != dh || tfh != g_sc_sh) taps(g_ty, g_sc_sh, dh), th = dh, tfh = g_sc_sh;
+    if (g_sc_work == NULL) g_sc_work = CreateThreadpoolWork(scale_work, NULL, NULL);
+    g_sc_w = dw;
+    g_sc_h = dh;
+    GetSystemInfo(&si);
+    n = (int)si.dwNumberOfProcessors;
+    if (n > 16) n = 16;
+    scale_pass(1, g_sc_sh, n);
+    scale_pass(2, dh, n);
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = dw;
+    bi.bmiHeader.biHeight = -dh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    SetDIBitsToDevice(dc, r.left, r.top, (DWORD)dw, (DWORD)dh, 0, 0, 0, (UINT)dh, g_sc_buf, &bi, DIB_RGB_COLORS);
     return 1;
 }
 
@@ -237,8 +445,8 @@ static void paint(HWND h)
     bar.right = c.right;
     FillRect(dc, &bar, black);
     AcquireSRWLockShared(&g_frame_lock);
-    if (g_fw > 0 && g_crt_on && crt_paint(dc, r)) {
-        /* drawn (crt_paint released the lock) */
+    if (g_fw > 0 && ((g_crt_on && crt_paint(dc, r)) || (!g_crt_on && g_fk > 1 && dense_paint(dc, r)))) {
+        /* drawn (crt_paint or dense_paint released the lock) */
         EndPaint(h, &ps);
         return;
     }
@@ -868,8 +1076,8 @@ static void mouse_captured(HWND h, LPARAM l)
     int dx = GET_X_LPARAM(l) - c.x, dy = GET_Y_LPARAM(l) - c.y;
     int w = r.right - r.left, hh = r.bottom - r.top, mx, my;
     if ((dx == 0 && dy == 0) || w <= 1 || hh <= 1) return;
-    g_acc_x += dx * (g_fw > 0 ? g_fw : 320); /* the frame's columns over the picture's width */
-    g_acc_y += dy * (g_fh > 0 ? g_fh : 200);
+    g_acc_x += dx * (g_fw > 0 ? g_fw / g_fk : 320); /* the frame's columns over the picture's width */
+    g_acc_y += dy * (g_fh > 0 ? g_fh / g_fk : 200);
     mx = g_acc_x / w;
     my = g_acc_y / hh;
     g_acc_x -= mx * w;
@@ -923,6 +1131,15 @@ static void toggle_wide(HWND h)
     InvalidateRect(h, NULL, FALSE);
 }
 
+static void toggle_hdzoom(HWND h)
+{
+    g_hdzoom = !g_hdzoom;
+    CheckMenuItem(GetSystemMenu(h, FALSE), SC_APP_HDZOOM, g_hdzoom ? MF_CHECKED : MF_UNCHECKED);
+    if (g_ini[0]) WritePrivateProfileStringW(L"video", L"hdzoom", g_hdzoom ? L"1" : L"0", g_ini);
+    update_view_width(h);
+    InvalidateRect(h, NULL, FALSE);
+}
+
 /* ==== the window ========================================================================================= */
 static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
@@ -937,6 +1154,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         AppendMenuW(sm, MF_STRING | (g_aspect43 ? MF_CHECKED : MF_UNCHECKED), SC_APP_ASPECT,
                     L"&4:3 aspect correction	Alt+A");
         AppendMenuW(sm, MF_STRING | (g_wide ? MF_CHECKED : MF_UNCHECKED), SC_APP_WIDE, L"&Widescreen\tAlt+W");
+        AppendMenuW(sm, MF_STRING | (g_hdzoom ? MF_CHECKED : MF_UNCHECKED), SC_APP_HDZOOM, L"&HD zoom\tAlt+H");
         AppendMenuW(sm, MF_STRING, SC_APP_ABOUT, L"&About " APP_CAPTIONW L"\x2026");
         SetTimer(h, 2, 100, NULL);
         return 0;
@@ -994,6 +1212,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case SC_APP_WIDE:
             toggle_wide(h);
             return 0;
+        case SC_APP_HDZOOM:
+            toggle_hdzoom(h);
+            return 0;
         case SC_KEYMENU:
             if (l != ' ') return 0; /* F10 and Alt alone go to the game; Alt+Space opens the system menu */
             break;
@@ -1011,8 +1232,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
             }
             return 0;
         }
-        if (w == VK_RETURN || w == 'S' || w == 'A' || w == 'W') {
-            /* Alt+Enter: full screen; Alt+S: the CRT scanline filter; Alt+A: 4:3; Alt+W: widescreen.  Neither
+        if (w == VK_RETURN || w == 'S' || w == 'A' || w == 'W' || w == 'H') {
+            /* Alt+Enter: full screen; Alt+S: the CRT scanline filter; Alt+A: 4:3; Alt+W: widescreen; Alt+H: HD
+             * zoom.  Neither
              * the key nor the Alt reaches the game (a key press would skip the intro). */
             g_alt_used = 1;
             g_swallow[w & 0xFF] = 1;
@@ -1023,6 +1245,8 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
                     toggle_crt(h);
                 else if (w == 'W')
                     toggle_wide(h);
+                else if (w == 'H')
+                    toggle_hdzoom(h);
                 else
                     toggle_aspect(h);
             }
@@ -1316,7 +1540,7 @@ static void to_utf8(const wchar_t *w, char *out, int n)
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
-    int argc = 0, i, full = 0, crt_arg = -1, aspect_arg = -1, wide_arg = -1; /* -1: as in Worms64.ini */
+    int argc = 0, i, full = 0, crt_arg = -1, aspect_arg = -1, wide_arg = -1, hd_arg = -1; /* -1: as in Worms64.ini */
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wchar_t game_dir[MAX_PATH * 2] = L"", user_dir[MAX_PATH * 2] = L"";
     static char start_u8[512];
@@ -1363,6 +1587,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         } else if (!wcscmp(a, L"--widescreen")) { /* on | off: for this run (Alt+W still switches and saves) */
             wide_arg = !_wcsicmp(v, L"on") || !wcscmp(v, L"1");
             i++;
+        } else if (!wcscmp(a, L"--hd-zoom")) { /* on | off: for this run (Alt+H still switches and saves) */
+            hd_arg = !_wcsicmp(v, L"on") || !wcscmp(v, L"1");
+            i++;
         } else if (!wcscmp(a, L"--no-activate")) { /* tests: the window opens behind the one in use */
             show = SW_SHOWNOACTIVATE;
         } else if (!wcscmp(a, L"--no-intro")) {
@@ -1388,6 +1615,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     if (aspect_arg >= 0) g_aspect43 = aspect_arg;
     g_wide = GetPrivateProfileIntW(L"video", L"widescreen", 1, g_ini) != 0;
     if (wide_arg >= 0) g_wide = wide_arg;
+    g_hdzoom = GetPrivateProfileIntW(L"video", L"hdzoom", 1, g_ini) != 0;
+    if (hd_arg >= 0) g_hdzoom = hd_arg;
     CreateDirectoryW(user_dir, NULL);
     to_utf8(game_dir, g_game_dir_u8, (int)sizeof g_game_dir_u8);
     to_utf8(user_dir, g_user_dir_u8, (int)sizeof g_user_dir_u8);

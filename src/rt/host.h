@@ -24,6 +24,9 @@ void host_sleep_us(uint32_t us);
  * mode the games use fills a 4:3 screen (320x200 has tall pixels). Called on the game thread; the platform
  * copies what it needs before returning. */
 void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette);
+/* the same for a dense frame of HD zoom (rt_set_hd_zoom): `w` x `h` colours (0x00RRGGBB), a picture of the game's
+ * 320 x 200 with `scale` x `scale` pixels per game pixel */
+void host_present_rgb(const uint32_t *pixels, int w, int h, int scale);
 
 /* audio: the core produces signed 16-bit stereo at host_audio_rate() and pushes it here */
 int host_audio_rate(void);
@@ -85,6 +88,10 @@ int rt_mouse_used(void);
  * May be changed at any time (the next frame of the match has the new width). */
 #define RT_VIEW_MAX 640
 void rt_set_view_width(int w);
+/* HD zoom: the zoomed-out views of the playfield (the zoom between turns, the landscape preview) drawn with K x K
+ * pixels per game pixel from the game's full-detail landscape (src/game/hdzoom.c), and presented as such frames
+ * (host_present_rgb); 0: off, the game's own picture.  K from 2 to 6; any time. */
+void rt_set_hd_zoom(int k);
 /* pause/resume the game thread at its next poll (e.g. while a modal dialog is open) */
 void rt_set_paused(int paused);
 

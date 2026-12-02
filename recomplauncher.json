@@ -135,6 +135,32 @@
       ]
     },
     {
+      "id": "hdzoom",
+      "label": "HD zoom",
+      "in": "args",
+      "help": "Windows: the zoomed-out views of the landscape (the zoom between turns, the landscape preview, the menus' backdrop) drawn at the window's resolution from the game's full-detail landscape, instead of with every other pixel dropped. Alt+H switches while you play.",
+      "choices": [
+        {
+          "label": "As last used",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--hd-zoom",
+            "on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--hd-zoom",
+            "off"
+          ]
+        }
+      ]
+    },
+    {
       "id": "intro",
       "label": "Introduction videos",
       "in": "args",

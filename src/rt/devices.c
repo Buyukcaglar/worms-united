@@ -192,6 +192,24 @@ static void mq_add(int ev, int buttons) /* host_lock held */
     g_mq_n++;
 }
 
+/* the motion the program has not seen yet (for a pointer drawn ahead of the program, see wide.c): the program
+ * reads the position (function 3) and sets it back (function 4), and adds the difference to its pointer some time
+ * later (mouse_seen) */
+static int g_read_x, g_read_y, g_set_x, g_set_y, g_fly_x, g_fly_y;
+
+void mouse_unseen(int *dx, int *dy)
+{
+    host_lock();
+    *dx = g_fly_x + (g_mouse_rel ? g_mx - g_set_x : 0);
+    *dy = g_fly_y + (g_mouse_rel ? g_my - g_set_y : 0);
+    host_unlock();
+}
+
+void mouse_seen(void)
+{
+    g_fly_x = g_fly_y = 0;
+}
+
 int rt_mouse_relative(void)
 {
     return g_mouse_rel;
@@ -338,6 +356,8 @@ void bios_int33(void)
     case 0x0003:
         host_lock();
         mouse_get(&x, &y, &b);
+        g_read_x = x;
+        g_read_y = y;
         host_unlock();
         set_reg16(&R.ebx, b);
         set_reg16(&R.ecx, x);
@@ -345,8 +365,14 @@ void bios_int33(void)
         return;
     case 0x0004:
         host_lock();
+        if (g_mouse_rel) { /* what was read since the last setting is now on its way to the program's pointer */
+            g_fly_x = g_read_x - g_set_x;
+            g_fly_y = g_read_y - g_set_y;
+        }
         g_mx = (int16_t)R.ecx;
         g_my = (int16_t)R.edx;
+        g_set_x = g_read_x = g_mx;
+        g_set_y = g_read_y = g_my;
         if (g_maxx > g_minx) g_mfx = (int)((long long)(g_mx - g_minx) * 65536 / (g_maxx - g_minx + 1));
         if (g_maxy > g_miny) g_mfy = (int)((long long)(g_my - g_miny) * 65536 / (g_maxy - g_miny + 1));
         g_mouse_set = 1;

@@ -113,6 +113,41 @@ static void write_bmp(const char *path, const uint8_t *pix, int w, int h, const 
     fclose(f);
 }
 
+/* a dense frame of HD zoom: written as a 32-bit BMP */
+static void write_bmp32(const char *path, const uint32_t *pix, int w, int h)
+{
+    FILE *f = fopen(path, "wb");
+    uint8_t hdr[54] = {'B', 'M'};
+    uint32_t size = 54u + (uint32_t)w * (uint32_t)h * 4u;
+    int y, i;
+    if (f == NULL) return;
+    for (i = 0; i < 4; i++) {
+        hdr[2 + i] = (uint8_t)(size >> (8 * i));
+        hdr[18 + i] = (uint8_t)((uint32_t)w >> (8 * i));
+        hdr[22 + i] = (uint8_t)((uint32_t)h >> (8 * i));
+    }
+    hdr[10] = 54;
+    hdr[14] = 40;
+    hdr[26] = 1;
+    hdr[28] = 32;
+    fwrite(hdr, 1, 54, f);
+    for (y = h - 1; y >= 0; y--) fwrite(pix + (size_t)y * (size_t)w, 4, (size_t)w, f);
+    fclose(f);
+}
+
+void host_present_rgb(const uint32_t *pixels, int w, int h, int scale)
+{
+    uint64_t now = host_time_us();
+    (void)scale;
+    if (g_dump_dir != NULL && now >= g_next_dump) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/frame_%05u.bmp", g_dump_dir, (unsigned)((now - g_start_us) / 1000u));
+        write_bmp32(path, pixels, w, h);
+        g_next_dump = now + (uint64_t)g_dump_every * 1000u;
+        g_dump_n++;
+    }
+}
+
 void host_present(const uint8_t *pixels, int w, int h, const uint32_t *palette)
 {
     uint64_t now = host_time_us();

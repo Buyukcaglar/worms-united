@@ -454,6 +454,16 @@ int vga_page(void)
 }
 
 /* ---- rendering ------------------------------------------------------------------------------------------ */
+/* the 256 colours as 0xRRGGBB */
+void vga_palette(uint32_t *palette)
+{
+    int i;
+    for (i = 0; i < 256; i++) {
+        uint32_t r = g_dac[i][0], g = g_dac[i][1], b = g_dac[i][2];
+        palette[i] = (((r << 2) | (r >> 4)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((b << 2) | (b >> 4));
+    }
+}
+
 int vga_render(uint8_t *pixels, int *w, int *h, uint32_t *palette)
 {
     int i, chars, vdisp, row_h, rows, y, x;

@@ -30,21 +30,29 @@ next to `Worms64.exe`, or to `%LOCALAPPDATA%\Worms64` when that place is not wri
 | Alt+S | CRT scanline filter on and off (remembered) |
 | Alt+A | 4:3 aspect correction on and off (on at first, remembered): the 320x200 picture shown 4:3 as on a monitor of its time, or with square pixels |
 | Alt+W | widescreen on and off (on at first, remembered): see below |
+| Alt+H | HD zoom on and off (on at first, remembered): see below |
 | Ctrl+F10 | let the mouse go / take it again |
 | Alt+F4 | quit |
 
 `Worms64.exe` also takes `--fullscreen`, `--no-intro`, `--crt on|off`, `--aspect 4:3|square`,
-`--widescreen on|off` and `--game-dir <folder>`.
+`--widescreen on|off`, `--hd-zoom on|off` and `--game-dir <folder>`.
 
 **Widescreen.** In a match the view of the playfield is as wide as the window: on a 16:9 screen you see 428
 columns of the landscape instead of the game's 320 (up to 640 in a wider window), with nothing stretched.
 The game itself still plays in its own 320 columns in the middle of the view: the clock, the messages, the
 weapon panel and the in-game menu are where the game puts them in those columns, the status strip below
-stays 320 wide, and the camera moves as it always did. Menus, videos and the zoomed-out view of the landscape
-keep their 4:3 picture, with bars at the sides. The window opens 16:9; give it any shape you like.
+stays 320 wide, and the camera moves as it always did. With HD zoom on, the menus, the landscape preview
+and the zoom between turns are as wide as the window too (as far as the world reaches); videos keep their 4:3
+picture, with bars at the sides. The window opens 16:9; give it any shape you like.
 
-The game reads the mouse as motion and draws its own pointer, so the window holds the mouse while it is
-active. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. The window's system menu
+**HD zoom** (Windows). When the game zooms out (between turns, the landscape preview, the menus' backdrop) it
+squeezes the world into its 320x168 picture and drops up to half of its pixels. HD zoom draws those views at the
+window's resolution instead, from the game's full-detail landscape, worms and objects, so the landscape stays
+sharp and every world pixel the same size at every zoom level. The rest of the game is not touched.
+
+The game reads the mouse as motion, so the window holds the mouse while it is active. Its pointer is drawn by
+the port at the display's pace from the latest motion, not at the game's 25 frames a second, so it follows the
+hand without lag. Ctrl+F10 or Alt+Tab lets it go; a click on the picture takes it again. The window's system menu
 (Alt+Space, or a click on the icon in the title bar) has the same commands and the About box. The title bar
 and menus follow the Windows light or dark setting.
 

@@ -126,6 +126,8 @@ uint16_t kbd_bios_shift(void);
 
 void mouse_get(int *x, int *y, int *buttons);
 void mouse_take_motion(int *dx, int *dy);
+void mouse_unseen(int *dx, int *dy);
+void mouse_seen(void);
 int mouse_used_swap(int used); /* sets whether the running program uses the mouse; returns the old value */
 int mouse_take_press(int button, int *count, int *x, int *y);
 int mouse_take_release(int button, int *count, int *x, int *y);

@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "../rt/rt.h"
+#include "hdzoom.h"
 #include "wide.h"
 #include "wrms.h"
 
@@ -241,7 +242,7 @@ static void take_window(void)
     for (r = 0; r < VIEW_H; r++) memcpy(g_out[r] + d, M + VIEW + (uint32_t)r * VIEW_W, VIEW_W);
 }
 
-static void side_window(int cam)
+static void side_window(int cam, int hd_col)
 {
     Cpu regs = R;
     if (g_save == NULL) g_save = (uint8_t *)malloc(DATA_HI - DATA_LO);
@@ -252,13 +253,36 @@ static void side_window(int cam)
     g_pass = PASS_SIDE;
     vga_inhibit++;
     rt_in_irq++; /* no interrupts: rt_poll returns at once */
+    if (hd_col >= 0) hdzoom_side(hd_col);
     PUSH32(0);
     wrms_4052d1();
     rt_in_irq--;
     vga_inhibit--;
-    take_window();
+    if (hd_col >= 0)
+        hdzoom_side_done();
+    else
+        take_window();
     memcpy(M + DATA_LO, g_save, DATA_HI - DATA_LO);
     R = regs;
+}
+
+/* a zoomed-out frame (the zoom between turns), drawn at a higher resolution by hdzoom.c: the windows at the sides
+ * run with the camera moved by their distance in the world (columns times the zoom); hdzoom.c keeps their
+ * objects and what is drawn over them */
+static int hook_frame_zoomed(int x)
+{
+    uint32_t zoom = RD32(ZOOM);
+    int wc, off;
+    if (!hdzoom_begin(x, zoom, &wc, &off)) return 0;
+    if (off > 0) side_window(x + (int)(((int64_t)(0 - off) * zoom) >> 16), 0);
+    if (off + VIEW_W < wc) side_window(x + (int)(((int64_t)(wc - VIEW_W - off) * zoom) >> 16), wc - VIEW_W);
+    WR32(CAM_X, (uint32_t)x);
+    g_pass = PASS_OWN;
+    PUSH32(0);
+    wrms_4052d1();
+    g_pass = PASS_NONE;
+    R.esp += 4u;
+    return 1;
 }
 
 static int hook_frame(void)
@@ -273,6 +297,7 @@ static int hook_frame(void)
     }
     g_w = 0;
     x = (int)RD32(CAM_X);
+    if (w != 0 && RD32(ZOOM) != 0x10000u && RD32(PAGED) != 0u) return hook_frame_zoomed(x);
     if (w == 0 || RD32(ZOOM) != 0x10000u || RD32(PAGED) == 0u || x < 0 || x > WORLD_W - VIEW_W) return 0;
     g_w = w;
     g_left = x - (g_w - VIEW_W) / 2;
@@ -282,8 +307,8 @@ static int hook_frame(void)
     off = x - g_left;
     g_layers_done = 0;
     if (g_debug & 2) memset(g_out, 0xFF, sizeof g_out);
-    if (off > 0) side_window(g_left);
-    if (off + VIEW_W < g_w) side_window(g_left + g_w - VIEW_W);
+    if (off > 0) side_window(g_left, -1);
+    if (off + VIEW_W < g_w) side_window(g_left + g_w - VIEW_W, -1);
     g_cam = x;
     g_pass = PASS_OWN;
     PUSH32(0);
@@ -301,9 +326,57 @@ static int hook_view_copy(void)
     if (nested || g_pass != PASS_OWN || g_w == 0 || R.eax != VIEW) return 0;
     page = (int)(((R.edx - 0xA0000u) >> 14) & 3u);
     take_window();
+    hdzoom_drop_page(page);
     for (r = 0; r < VIEW_H; r++) memcpy(g_page[page][r], g_out[r], (size_t)g_w);
     g_page_w[page] = g_w;
     g_page_x[page] = g_cam - g_left;
+    nested = 1;
+    vga_wide_owner++;
+    PUSH32(0);
+    wrms_4371a7();
+    vga_wide_owner--;
+    nested = 0;
+    vga_wide_valid[page] = 1;
+    R.esp += 4u;
+    return 1;
+}
+
+/* ---- the pointer ------------------------------------------------------------------------------------------
+ * The game reads the mouse once per frame (0x40686a), adds the motion to its pointer (0x417ce5: 0x461cc4,
+ * 0x461cc8, at most 317 and 167) and draws it into its picture of the playfield (0x417dac: 16 x 14 pixels from
+ * 0x51c800, 320 a row, 0x80 clear).  At the game's 25 or so frames a second it trails the hand.  Here the game
+ * does not draw it; the runtime draws it into every frame it presents (wide_pointer), where the game's pointer is
+ * plus the motion the game has not taken in yet, as long as the game draws it (it did in the last 120 ms). */
+#define PTR_X 0x461cc4u
+#define PTR_Y 0x461cc8u
+#define PTR_PIC 0x51c800u
+static uint64_t g_ptr_time;     /* when the game last drew it */
+static uint8_t g_ptr_pic[14][16]; /* its picture then (the game builds it there for the drawing) */
+
+int wide_pointer(int page, int *x, int *y, const uint8_t **pic)
+{
+    int dx, dy, px, py;
+    (void)page;
+    if (g_ptr_time == 0 || host_time_us() - g_ptr_time > 120000u) return 0; /* the game does not draw it now */
+    mouse_unseen(&dx, &dy);
+    px = (int)RD32(PTR_X) + dx;
+    py = (int)RD32(PTR_Y) + dy;
+    *x = px < 0 ? 0 : px > 0x13d ? 0x13d : px;
+    *y = py < 0 ? 0 : py > 0xa7 ? 0xa7 : py;
+    *pic = &g_ptr_pic[0][0];
+    return 1;
+}
+
+/* 0x4371a7 for a zoomed-out view: when hdzoom.c made a dense picture of it, the copy runs as the page's owner
+ * (as for a wide picture), so the dense picture stands for the page until the game draws something else there */
+static int hook_hd_copy(void)
+{
+    static int nested;
+    int page;
+    if (nested || R.eax != VIEW) return 0;
+    page = (int)(((R.edx - 0xA0000u) >> 14) & 3u);
+    if (!hdzoom_view_ready(page)) return 0;
+    g_page_w[page] = 0;
     nested = 1;
     vga_wide_owner++;
     PUSH32(0);
@@ -326,7 +399,23 @@ int wrms_hook(uint32_t addr)
     case 0x4302ccu:
         return hook_compose();
     case 0x4371a7u:
-        return hook_view_copy();
+        if (hook_view_copy()) return 1;
+        return hook_hd_copy();
+    case 0x417dacu: /* the pointer: drawn by the runtime (wide_pointer) */
+        if (g_pass != PASS_SIDE) {
+            int r;
+            g_ptr_time = host_time_us();
+            for (r = 0; r < 14; r++) memcpy(g_ptr_pic[r], M + PTR_PIC + (uint32_t)r * 320u, 16);
+        }
+        R.esp += 4u;
+        return 1;
+    case 0x417ce5u: /* the motion read is added to the pointer now */
+        if (g_pass != PASS_SIDE) mouse_seen();
+        return 0;
+    case 0x432cf0u:
+        return hdzoom_compose();
+    case 0x4375a1u:
+        return hdzoom_sprite();
     default:
         break;
     }

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "rt.h"
+#include "../game/hdzoom.h"
 #include "../game/wide.h"
 #include "sha1.h"
 #include "vfs.h"
@@ -703,13 +704,67 @@ void rt_set_view_width(int w)
     wide_set_width(w);
 }
 
+void rt_set_hd_zoom(int k)
+{
+    hdzoom_set_scale(k);
+}
+
+/* the game's pointer (wide_pointer) into a frame of palette indices whose game's own 320 columns start at x0 */
+static void pointer8(uint8_t *pix, int stride, int x0)
+{
+    const uint8_t *pic;
+    int px, py, x, y;
+    if (!wide_pointer(vga_page(), &px, &py, &pic)) return;
+    for (y = 0; y < 14 && py + y < 168; y++)
+        for (x = 0; x < 16 && px + x < 320; x++) {
+            uint8_t v = pic[y * 16 + x];
+            if (v != 0x80) pix[(py + y) * stride + x0 + px + x] = v;
+        }
+}
+
+/* the same into a dense frame (K x K pixels per game pixel) */
+static void pointer32(uint32_t *pix, int stride, int x0, int k)
+{
+    const uint8_t *pic;
+    int px, py, x, y, i, j;
+    if (!wide_pointer(vga_page(), &px, &py, &pic)) return;
+    for (y = 0; y < 14 && py + y < 168; y++)
+        for (x = 0; x < 16 && px + x < 320; x++) {
+            uint8_t v = pic[y * 16 + x];
+            if (v == 0x80) continue;
+            for (j = 0; j < k; j++)
+                for (i = 0; i < k; i++)
+                    pix[(size_t)((py + y) * k + j) * (size_t)stride + (size_t)((x0 + px + x) * k + i)] = g_pal[v];
+        }
+}
+
 static void present(void)
 {
     int w = 0, h = 0;
     if (!vga_render(g_frame, &w, &h, g_pal)) return;
     if (w == 320 && h == 200 && vga_page() >= 0) {
         const uint8_t *rows;
-        int ww, wx, n = wide_page(vga_page(), &rows, &ww, &wx);
+        int ww, wx, n, k, wc, off;
+        static uint32_t hd[WIDE_MAX * HDZOOM_MAX * 200 * HDZOOM_MAX];
+        n = hdzoom_rgb(vga_page(), g_pal, hd, &k, &wc, &off);
+        if (n > 0) {
+            /* the dense playfield, and below it the game's status strip in the middle, K x K pixels each */
+            int y, x, i, W = wc * k, left = (wc - 320) / 2 * k;
+            uint32_t dark = 0, best = 0xFFFFFFFFu;
+            for (i = 0; i < 256; i++) {
+                uint32_t lum = ((g_pal[i] >> 16) & 255u) * 3u + ((g_pal[i] >> 8) & 255u) * 6u + (g_pal[i] & 255u);
+                if (lum < best) best = lum, dark = g_pal[i];
+            }
+            for (y = n; y < 200 * k; y++) {
+                const uint8_t *s = g_frame + (y / k) * w;
+                uint32_t *o = hd + (size_t)y * (size_t)W;
+                for (x = 0; x < W; x++) o[x] = x >= left && x < left + 320 * k ? g_pal[s[(x - left) / k]] : dark;
+            }
+            pointer32(hd, W, off, k);
+            host_present_rgb(hd, W, 200 * k, k);
+            return;
+        }
+        n = wide_page(vga_page(), &rows, &ww, &wx);
         if (n > 0) {
             /* the wide playfield, and below it the game's status strip in the middle */
             static uint8_t wide[WIDE_MAX * 200];
@@ -724,10 +779,12 @@ static void present(void)
                 memset(wide + y * ww, dark, (size_t)ww);
                 memcpy(wide + y * ww + left, g_frame + y * w, (size_t)w);
             }
+            pointer8(wide, ww, wx);
             host_present(wide, ww, h, g_pal);
             return;
         }
     }
+    if (w == 320 && h == 200 && vga_page() >= 0) pointer8(g_frame, 320, 0);
     host_present(g_frame, w, h, g_pal);
 #ifdef RT_TRACE_CALLS
     {
