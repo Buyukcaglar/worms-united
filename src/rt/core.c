@@ -784,7 +784,8 @@ static void present(void)
             return;
         }
     }
-    if (w == 320 && h == 200 && vga_page() >= 0) pointer8(g_frame, 320, 0);
+    // if (w == 320 && h == 200 && vga_page() >= 0) pointer8(g_frame, 320, 0);
+	if (w == 320 && h == 200) pointer8(g_frame, 320, 0); /* also mode 13h: "double buffered screen" off */
     host_present(g_frame, w, h, g_pal);
 #ifdef RT_TRACE_CALLS
     {
